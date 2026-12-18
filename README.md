@@ -6,6 +6,13 @@ from bld/watcom/h. Git history records the original import and macOS changes.
 
 ## Credits
 
+**IBM** introduced the Information Presentation Facility (IPF) with OS/2
+1.2. Its compiler produced online books (`.inf`) and help files (`.hlp`).
+See IBM's [OS/2 2.0 Information Presentation Facility Guide and Reference][ipf-guide]
+(March 1992, S10G-6262-00).
+
+[ipf-guide]: https://www.bitsavers.org/pdf/ibm/pc/os2/OS2_2.x/IBM_OS2_2.0_Technical_Library_1992/S10G-6262-00_OS2_2.0_Information_Presentation_Facility_Guide_and_Reference_199203.pdf#page=16
+
 **L.W. Haynes** wrote the original Open Watcom WIPFC compiler, as recorded
 in [AUTHORS](AUTHORS). The macOS version is distributed here as `ipfc`.
 
