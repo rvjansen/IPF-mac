@@ -21,7 +21,7 @@ CXXFLAGS = -Wno-deprecated-declarations -std=c++14 -O2 -MMD -MP
 objects = $(patsubst cpp/%.cpp,build/%.o,$(wildcard cpp/*.cpp))
 PREFIX ?= /usr/local
 
-all: build/bin/wipfc resources
+all: build/bin/wipfc build/bin/inf2ipf resources
 build/bin/wipfc: $(objects)
 	mkdir -p build/bin
 	$(CXX) $(objects) -liconv -o $@
@@ -39,11 +39,11 @@ clean:
 resources:
 	mkdir -p build/share/wipfc
 	cp helper/*.txt helper/*.nls build/share/wipfc/
-check: all build/ipfcdump
+check: all build/ipfcdump build/compare
 	sh test/check.sh
 install: all
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/wipfc"
-	install -m 755 build/bin/wipfc "$(DESTDIR)$(PREFIX)/bin/"
+	install -m 755 build/bin/wipfc build/bin/inf2ipf "$(DESTDIR)$(PREFIX)/bin/"
 	cp build/share/wipfc/* COPYING AUTHORS README.md "$(DESTDIR)$(PREFIX)/share/wipfc/"
 package: check
 	$(MAKE) install DESTDIR="$(CURDIR)/build/stage" PREFIX=/wipfc
@@ -54,7 +54,7 @@ APP = build/INF Reader.app/Contents
 .PHONY: viewer viewer-check
 viewer: all
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
-	$(SWIFT) -O viewer/Book.swift viewer/Bitmap.swift viewer/Reader.swift -o "$(APP)/MacOS/INFReader"
+	$(SWIFT) -O viewer/Book.swift viewer/Bitmap.swift viewer/Recover.swift viewer/Reader.swift -o "$(APP)/MacOS/INFReader"
 	cp viewer/Info.plist "$(APP)/"
 	cp viewer/INFReader.icns COPYING AUTHORS "$(APP)/Resources/"
 	build/bin/wipfc -q -i viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
@@ -69,3 +69,11 @@ viewer-check: viewer
 	    build/bin/wipfc -q -i test/pos/pos$$i.ipf build/books/pos$$i.inf; \
 	done
 	build/read build/books/pos*.inf "$(APP)/Resources/Sample.inf"
+
+build/bin/inf2ipf: viewer/Book.swift viewer/Bitmap.swift viewer/Recover.swift viewer/Decompile.swift
+	mkdir -p build/bin
+	$(SWIFT) -O $^ -o $@
+
+build/compare: viewer/Book.swift viewer/Bitmap.swift test/RoundTrip.swift
+	mkdir -p build/bin
+	$(SWIFT) -O $^ -o $@

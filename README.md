@@ -30,6 +30,40 @@ wipfc -i -l de_DE manual.ipf    # German resources
 Run from the document directory or set IPFCIMBED and IPFCARTWORK to
 colon-separated directories for includes and images.
 
+## Recover an OS/2 INF book as IPF
+
+In INF Reader, open a book and press Shift-Command-E or click Export IPF.
+Choose a parent folder. Finder will reveal the resulting book.ipf inside
+a new project directory. Keep this directory outside build/ when editing
+because make clean removes the build tree.
+
+The command-line exporter is part of the WIPFC package. With its bin/
+directory on your PATH, run the following for a CP850 book.
+
+```sh
+inf2ipf manual.inf
+cd manual.recovered
+wipfc -i -l en_US book.ipf
+```
+
+An optional second argument specifies a new output directory. Existing
+directories are never replaced. Each project contains UTF-8 book.ipf,
+a README.txt with the suggested compiler command, and any recovered
+bitmap files. Use the profile in that README for the original code page.
+The port supplies en_US437 for older US books. Unrecognized output
+profiles fall back to enUSUTF8, which older readers may not support.
+
+This reconstructs headings, hidden topics, resource IDs, paragraphs,
+internal links, automatic panel references, footnotes, basic index entries
+and artwork. Tables and literal examples become fixed-width :xmp. blocks.
+Expect differences in whitespace and styling. Macro definitions, comments,
+original filenames, includes and original table markup are lost in compilation.
+External actions, image-map hotspots, index sort keys and synonym lists are
+omitted. Unsupported images get a placeholder and a note in README.txt.
+
+Run make check to exercise ten decompile/recompile comparisons. The build/compare
+test executable also accepts an original and a rebuilt INF file.
+
 ## Text and compatibility
 
 Each input file is decoded in memory as UTF-8 (optional BOM), falling back

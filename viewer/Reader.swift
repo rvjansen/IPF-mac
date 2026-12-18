@@ -13,6 +13,8 @@ struct Reader: App {
 }
 
 final class Session: ObservableObject {
+    var projectName = "Book"
+    @Published var exporting = false
     @Published var history = [Int]()
     var excerpts = [Int: String]()
     @Published var hits = [Book.Hit]() {
@@ -68,6 +70,7 @@ struct Library: View {
             session.collapsed = session.chapters.branches
             session.history = []
             session.hits = []
+            session.projectName = url.deletingPathExtension().lastPathComponent
             session.book = newBook
             session.query = ""
             session.selection = 0
@@ -99,6 +102,31 @@ struct Library: View {
         }
         .padding(.leading, session.query.isEmpty ? CGFloat(session.chapters.ancestors[i].count) * 12 : 0)
         .padding(.vertical, 3)
+    }
+
+    private func exportSource() {
+        guard let book = session.book else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Export IPF"
+        let name = session.projectName + ".recovered"
+        panel.message = "Choose a location for the new folder “\(name)”. It will contain editable IPF, bitmaps and rebuild instructions."
+        guard panel.runModal() == .OK, let parent = panel.url else { return }
+        let destination = parent.appendingPathComponent(name, isDirectory: true)
+        session.exporting = true
+        Task { @MainActor in
+            defer { session.exporting = false }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try book.recover(to: destination)
+                }.value
+                NSWorkspace.shared.activateFileViewerSelecting([destination.appendingPathComponent("book.ipf")])
+            } catch {
+                session.error = error.localizedDescription
+            }
+        }
     }
 
     private func open() {
@@ -206,6 +234,12 @@ struct Library: View {
             } label: {
                 Label("Back to Reference", systemImage: "arrow.uturn.backward")
             }.disabled(session.history.isEmpty).keyboardShortcut(.leftArrow)
+            Button(action: exportSource) {
+                Label("Export IPF", systemImage: "square.and.arrow.up")
+            }
+            .help("Export editable IPF and bitmaps")
+            .keyboardShortcut("e", modifiers: [.command, .shift])
+            .disabled(session.book == nil || session.exporting)
             Button(action: open) { Label("Open Book", systemImage: "folder") }
                 .keyboardShortcut("o")
             Button { session.navigate(to: (session.selection ?? 0) - 1) } label: {
@@ -227,7 +261,7 @@ struct Library: View {
             }
         }
         .onOpenURL { load($0) }
-        .alert("Unable to open book", isPresented: Binding(get: { session.error != nil },
+        .alert("INF Reader", isPresented: Binding(get: { session.error != nil },
             set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }
         } message: { Text(session.error ?? "") }

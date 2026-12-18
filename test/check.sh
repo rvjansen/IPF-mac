@@ -58,3 +58,14 @@ done
 "$compiler" -q -l enUSUTF8 'café test.ipf' test.hlp
 file test.hlp | grep -q 'OS/2 HLP'
 echo 'UTF-8, CP850, CP437, CP932 and HLP checks passed'
+
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    "$root/build/bin/inf2ipf" "pos$i.inf" "source $i" >/dev/null
+    (cd "source $i" && "$compiler" -q -i book.ipf)
+    "$root/build/compare" "pos$i.inf" "source $i/book.inf"
+done
+if "$root/build/bin/inf2ipf" pos1.inf "source 1" 2>/dev/null; then
+    echo "Exporter accepted an existing output directory" >&2
+    exit 1
+fi
+echo '10 INF to IPF round trips passed'

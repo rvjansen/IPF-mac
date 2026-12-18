@@ -19,5 +19,6 @@
 :artwork name="test/pos/browtarg.bmp".
 :h1 res=4.About this sample
 :p.This book was compiled from viewer/Sample.ipf using WIPFC on macOS.
+:p.Press Shift&plus.Command&plus.E to recover an editable IPF project from the open book. Choose a parent directory for the new folder.
 :p.This sample demonstrates internal links, fixed-width diagrams and bitmap images.
 :euserdoc.

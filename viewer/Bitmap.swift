@@ -3,7 +3,7 @@ import CoreGraphics
 
 extension Book {
     // OS/2 core bitmaps use a three-byte BGR palette and bottom-up scanlines.
-    func bitmap(at offset: Int) throws -> CGImage {
+    private func raster(at offset: Int) throws -> (Int, Int, Int, Int, Int, [UInt8]) {
         let start = try bytes.offset(78) + offset
         guard try bytes.word(start) == 0x4d62, try bytes.offset(start+14) == 12,
               try bytes.word(start+22) == 1 else { throw Failure.malformed }
@@ -39,6 +39,25 @@ extension Book {
             p = next
         }
         guard pixels.count == expected else { throw Failure.malformed }
+        return (width, height, depth, stride, palette, pixels)
+    }
+
+    func bitmapFile(at offset: Int) throws -> Data {
+        let (_, _, depth, _, palette, pixels) = try raster(at: offset)
+        let end = palette + (depth <= 8 ? 3 << depth : 0)
+        var file = Data(bytes.data[(palette - 26)..<end])
+        file[0] = 0x42
+        // Some INF producers leave Windows header sizes in OS/2 core bitmaps.
+        for (position, value) in [(2, file.count + pixels.count), (10, file.count)] {
+            var n = UInt32(value).littleEndian
+            withUnsafeBytes(of: &n) { file.replaceSubrange(position..<position+4, with: $0) }
+        }
+        file.append(contentsOf: pixels)
+        return file
+    }
+
+    func bitmap(at offset: Int) throws -> CGImage {
+        let (width, height, depth, stride, palette, pixels) = try raster(at: offset)
         var rgba = [UInt8](repeating: 255, count: width * height * 4)
         for y in 0..<height {
             let row = (height - 1 - y) * stride

@@ -3,12 +3,15 @@ import Foundation
 struct Book {
     struct Topic {
         let title: String
+        let hidden: Bool
         let level: Int
         let cells: [Int]
     }
 
     let title: String
     let topics: [Topic]
+    let codePage: Int
+    let sourceEncoding: String.Encoding
     let bytes: Bytes
     private let words: [String]
     private let cellTable: Int
@@ -53,6 +56,8 @@ struct Book {
             guard code != kCFStringEncodingInvalidId else { throw Failure.encoding(page) }
             encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(code))
         }
+        codePage = page
+        sourceEncoding = encoding
         func decode(_ start: Int, _ end: Int) throws -> String {
             guard start <= end, end <= b.data.count else { throw Failure.malformed }
             let raw = b.data[start..<end].prefix { $0 != 0 }
@@ -90,7 +95,7 @@ struct Book {
             let heading = try decode(cursor + count * 2, end)
             let cells = try (0..<count).map { try b.word(cursor + $0 * 2) }
             list.append(Topic(title: heading.isEmpty ? "Topic \(i+1)" : heading,
-                              level: flags & 15, cells: cells))
+                              hidden: flags & 64 != 0, level: flags & 15, cells: cells))
         }
         topics = list
     }
@@ -132,7 +137,7 @@ struct Book {
         try blocks(topic).map(\.text).joined(separator: "\n")
     }
 
-    func blocks(_ topic: Topic) throws -> [Block] {
+    func blocks(_ topic: Topic, onAutoLink: (Int) -> Void = { _ in }) throws -> [Block] {
         var blocks = [Block]()
         var fixed = false
         var result = ""
@@ -168,6 +173,8 @@ struct Book {
         }
         var budget = 8_000_000
         for index in topic.cells {
+            // Each cell has its own dictionary and starts with automatic spacing.
+            spacing = true
             guard index < cellCount else { throw Failure.malformed }
             let cell = try bytes.offset(cellTable + index * 4)
             let local = try bytes.offset(cell + 1)
@@ -182,6 +189,7 @@ struct Book {
                 guard budget > 0 else { throw Failure.tooLarge }
                 switch token {
                 case 250, 253:
+                    spacing = true
                     result += token == 250 ? "\n\n" : "\n"
                     pendingSpace = false
                 case 251: break
@@ -199,6 +207,11 @@ struct Book {
                         if size >= 4 {
                             let destination = try bytes.word(p+2)
                             if topics.indices.contains(destination) {
+                                // Automatic panel links have no clickable label or end tag.
+                                if kind == 5, size >= 5, try bytes.byte(p+4) & 0x40 != 0 {
+                                    onAutoLink(destination)
+                                    break
+                                }
                                 target = destination
                                 linkStart = result.utf8.count
                             }
