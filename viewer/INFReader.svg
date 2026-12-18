@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024">
+<defs>
+  <linearGradient id="blue" x2=".28" y2="1">
+    <stop stop-color="#55d5ff"/><stop offset=".44" stop-color="#187ae6"/><stop offset="1" stop-color="#102c8e"/>
+  </linearGradient>
+  <linearGradient id="paper">
+    <stop stop-color="#f0f6ff"/><stop offset=".08" stop-color="#fffefa"/><stop offset=".7" stop-color="#fffdf5"/><stop offset=".94" stop-color="#e4ebf6"/><stop offset="1" stop-color="#b2c5e1"/>
+  </linearGradient>
+  <linearGradient id="ribbon" x2=".2" y2="1">
+    <stop stop-color="#ffbf3d"/><stop offset=".48" stop-color="#ff7628"/><stop offset="1" stop-color="#ef351a"/>
+  </linearGradient>
+  <filter id="shadow" x="-.3" y="-.3" width="1.6" height="1.7"><feGaussianBlur stdDeviation="13"/></filter>
+  <path id="tile" d="M512 100H392Q236 100 168 168T100 392V632Q100 788 168 856T392 924H632Q788 924 856 856T924 632V392Q924 236 856 168T632 100Z"/>
+  <g id="leaf">
+    <path d="M512 354Q398 275 206 332Q191 336 191 358V701Q191 721 213 716Q395 674 512 758Z" fill="#08245b" stroke="#092660" stroke-width="15"/>
+    <path d="M512 351Q392 275 204 326V693Q404 652 512 744Z" fill="#81b3ee"/>
+    <path d="M512 341Q392 265 217 311V677Q404 637 512 730Z" fill="#c6def8"/>
+    <path d="M512 329C446 276 345 257 245 281Q231 284 231 301V658C336 634 439 647 512 711Z" fill="url(#paper)"/>
+  </g>
+</defs>
+<use xlink:href="#tile" fill="#061936" opacity=".38" transform="translate(0 14)" filter="url(#shadow)"/>
+<use xlink:href="#tile" fill="url(#blue)" stroke="#2478d8" stroke-width="3"/>
+<use xlink:href="#tile" fill="none" stroke="#bdffff" stroke-opacity=".38" stroke-width="5" transform="translate(4 4) scale(.992)"/>
+<path d="M185 350Q360 290 512 357Q664 290 839 350V733Q665 702 512 790Q359 702 185 733Z" filter="url(#shadow)" fill="#03174c" opacity=".58"/>
+<use xlink:href="#leaf"/><use xlink:href="#leaf" transform="translate(1024 0) scale(-1 1)"/>
+<g id="detail" stroke-linecap="round" fill="none">
+  <path d="M290 392Q372 379 453 416M290 465Q372 452 453 489M290 538Q351 528 403 545" stroke="#749aca" stroke-width="22"/>
+  <path d="M582 551Q645 521 730 532" stroke="#97b1d5" stroke-width="20"/>
+</g>
+<path d="M610 285Q656 270 704 270V490L657 456L610 508Z" fill="#662625" opacity=".2" transform="translate(4 8)"/>
+<path d="M604 286Q650 269 698 269V487L651 453L604 505Z" fill="url(#ribbon)"/>
+</svg>

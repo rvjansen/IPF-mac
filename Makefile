@@ -56,7 +56,7 @@ viewer: all
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
 	$(SWIFT) -O viewer/Book.swift viewer/Bitmap.swift viewer/Reader.swift -o "$(APP)/MacOS/INFReader"
 	cp viewer/Info.plist "$(APP)/"
-	cp COPYING AUTHORS "$(APP)/Resources/"
+	cp viewer/INFReader.icns COPYING AUTHORS "$(APP)/Resources/"
 	build/bin/wipfc -q -i viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
 	codesign --force --sign - "build/INF Reader.app"
 	ditto -c -k --keepParent "build/INF Reader.app" build/INF-Reader.zip
