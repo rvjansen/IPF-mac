@@ -19,6 +19,9 @@ in [AUTHORS](AUTHORS). The macOS version is distributed here as `ipfc`.
 **OpenAI Codex** developed the macOS port, the `infviewer.app` reader
 and the `inf2ipf` decompiler in collaboration with the project maintainer.
 
+See [IBM OS/2 manuals](doc/README.md) for the IPF tag reference, compiler
+options and Help Manager documentation.
+
 ## Build and use
 
 Install Apple's Command Line Tools, then run these commands from the repository.

@@ -45,6 +45,8 @@ install: all
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/ipfc"
 	install -m 755 build/bin/ipfc build/bin/inf2ipf "$(DESTDIR)$(PREFIX)/bin/"
 	cp build/share/ipfc/* COPYING AUTHORS README.md "$(DESTDIR)$(PREFIX)/share/ipfc/"
+	mkdir -p "$(DESTDIR)$(PREFIX)/share/ipfc/doc"
+	cp doc/README.md doc/SHA256SUMS "$(DESTDIR)$(PREFIX)/share/ipfc/doc/"
 package: check
 	$(MAKE) install DESTDIR="$(CURDIR)/build/stage" PREFIX=/ipfc
 	tar -czf build/ipfc-macos-$(shell uname -m).tar.gz -C build/stage ipfc
@@ -77,3 +79,12 @@ build/bin/inf2ipf: viewer/Book.swift viewer/Bitmap.swift viewer/Recover.swift vi
 build/compare: viewer/Book.swift viewer/Bitmap.swift test/RoundTrip.swift
 	mkdir -p build/bin
 	$(SWIFT) -O $^ -o $@
+
+.PHONY: doc-pdf
+doc-pdf: doc/S10G-6262-00.pdf
+
+doc/S10G-6262-00.pdf:
+	@set -e; temp=$$(mktemp doc/.manual.XXXXXX); trap 'rm -f "$$temp"' EXIT; \
+	curl -fLSs '$(shell sed -n 's/^\[guide\]: //p' doc/README.md)' -o "$$temp"; \
+	test "$$(head -c 5 "$$temp")" = '%PDF-'; \
+	mv "$$temp" "$@"
