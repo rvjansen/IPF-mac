@@ -1,5 +1,5 @@
 :userdoc.
-:title.INF Reader
+:title.infviewer
 :h1 res=1.Reading OS/2 books
 :p.Press Command&plus.O or click the folder to open an OS/2 INF book.
 :p.Click the plus beside a chapter to show its topics. Click the minus to fold it again.
@@ -18,7 +18,7 @@
 :p.An embedded bitmap from the compiler test suite appears below.
 :artwork name="test/pos/browtarg.bmp".
 :h1 res=4.About this sample
-:p.This book was compiled from viewer/Sample.ipf using WIPFC on macOS.
+:p.This book was compiled from viewer/Sample.ipf using ipfc on macOS.
 :p.Press Shift&plus.Command&plus.E to recover an editable IPF project from the open book. Choose a parent directory for the new folder.
 :p.This sample demonstrates internal links, fixed-width diagrams and bitmap images.
 :euserdoc.

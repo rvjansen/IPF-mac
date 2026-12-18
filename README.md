@@ -1,8 +1,16 @@
-# WIPFC for macOS
+# ipfc and infviewer for macOS
 
 Native command-line port of the Open Watcom OS/2 IPF compiler. The baseline
 comes from the ow_daily tree marked change 39044, including banner headers
 from bld/watcom/h. Git history records the original import and macOS changes.
+
+## Credits
+
+**L.W. Haynes** wrote the original Open Watcom WIPFC compiler, as recorded
+in [AUTHORS](AUTHORS). The macOS version is distributed here as `ipfc`.
+
+**OpenAI Codex** developed the macOS port, the `infviewer.app` reader
+and the `inf2ipf` decompiler in collaboration with the project maintainer.
 
 ## Build and use
 
@@ -10,7 +18,7 @@ Install Apple's Command Line Tools, then run these commands from the repository.
 
 ```sh
 make -j8
-build/bin/wipfc -i test/pos/pos1.ipf build/example.inf
+build/bin/ipfc -i test/pos/pos1.ipf build/example.inf
 make check
 make package
 ```
@@ -21,10 +29,10 @@ resource directory. For a user-local installation run
 `make install PREFIX="$HOME/.local"`.
 
 ```sh
-wipfc -i manual.ipf             # creates manual.inf
-wipfc -i manual.ipf book.inf    # explicit output
-wipfc manual.ipf                # creates manual.hlp
-wipfc -i -l de_DE manual.ipf    # German resources
+ipfc -i manual.ipf             # creates manual.inf
+ipfc -i manual.ipf book.inf    # explicit output
+ipfc manual.ipf                # creates manual.hlp
+ipfc -i -l de_DE manual.ipf    # German resources
 ```
 
 Run from the document directory or set IPFCIMBED and IPFCARTWORK to
@@ -32,18 +40,18 @@ colon-separated directories for includes and images.
 
 ## Recover an OS/2 INF book as IPF
 
-In INF Reader, open a book and press Shift-Command-E or click Export IPF.
+In infviewer, open a book and press Shift-Command-E or click Export IPF.
 Choose a parent folder. Finder will reveal the resulting book.ipf inside
 a new project directory. Keep this directory outside build/ when editing
 because make clean removes the build tree.
 
-The command-line exporter is part of the WIPFC package. With its bin/
+The command-line exporter is part of the ipfc package. With its bin/
 directory on your PATH, run the following for a CP850 book.
 
 ```sh
 inf2ipf manual.inf
 cd manual.recovered
-wipfc -i -l en_US book.ipf
+ipfc -i -l en_US book.ipf
 ```
 
 An optional second argument specifies a new output directory. Existing
@@ -89,13 +97,13 @@ See COPYING and AUTHORS. Any use, including reproduction, modification or
 distribution, constitutes acceptance of the Sybase Open Watcom Public
 License 1.0. If you do not accept all its terms, do not use the code.
 
-## INF Reader for macOS
+## infviewer for macOS
 
 Run `make viewer-check` with Xcode's Swift compiler to build the SwiftUI
 viewer and check its decoder. The app targets macOS 13 or later on the build
 machine's architecture. Launch it from Finder or run
-`open "build/INF Reader.app"` in Terminal. The standalone, ad hoc signed
-archive is `build/INF-Reader.zip`.
+`open "build/infviewer.app"` in Terminal. The standalone, ad hoc signed
+archive is `build/infviewer.zip`.
 
 The app opens a four-topic sample book. Click + or − beside a chapter
 to expand or collapse its subtopics. Expand all and Collapse all apply

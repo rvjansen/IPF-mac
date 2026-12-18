@@ -68,7 +68,7 @@ int main(int argc, char **argv)
         if (_NSGetExecutablePath(path, &size) == 0 && realpath(path, resolved)) {
             std::string dir(resolved);
             dir.erase(dir.rfind('/'));
-            dir += "/../share/wipfc";
+            dir += "/../share/ipfc";
             if (access(dir.c_str(), R_OK) == 0) setenv("WIPFC", dir.c_str(), 0);
         }
     }
@@ -226,7 +226,7 @@ static void usage()
 {
     printBanner();
     std::cout << "Usage:" << std::endl;
-    std::cout << "wipfc [-switches] [-options] infile [outfile]" << std::endl;
+    std::cout << "ipfc [-switches] [-options] infile [outfile]" << std::endl;
     std::cout << std::endl;
     std::cout << "Switches" << std::endl;
     std::cout << "-i  generate outfile.inf instead of outfile.hlp" << std::endl;

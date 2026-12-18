@@ -21,8 +21,8 @@ CXXFLAGS = -Wno-deprecated-declarations -std=c++14 -O2 -MMD -MP
 objects = $(patsubst cpp/%.cpp,build/%.o,$(wildcard cpp/*.cpp))
 PREFIX ?= /usr/local
 
-all: build/bin/wipfc build/bin/inf2ipf resources
-build/bin/wipfc: $(objects)
+all: build/bin/ipfc build/bin/inf2ipf resources
+build/bin/ipfc: $(objects)
 	mkdir -p build/bin
 	$(CXX) $(objects) -liconv -o $@
 build/%.o: cpp/%.cpp
@@ -37,36 +37,36 @@ clean:
 
 .PHONY: all resources check clean install package
 resources:
-	mkdir -p build/share/wipfc
-	cp helper/*.txt helper/*.nls build/share/wipfc/
+	mkdir -p build/share/ipfc
+	cp helper/*.txt helper/*.nls build/share/ipfc/
 check: all build/ipfcdump build/compare
 	sh test/check.sh
 install: all
-	mkdir -p "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/wipfc"
-	install -m 755 build/bin/wipfc build/bin/inf2ipf "$(DESTDIR)$(PREFIX)/bin/"
-	cp build/share/wipfc/* COPYING AUTHORS README.md "$(DESTDIR)$(PREFIX)/share/wipfc/"
+	mkdir -p "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/ipfc"
+	install -m 755 build/bin/ipfc build/bin/inf2ipf "$(DESTDIR)$(PREFIX)/bin/"
+	cp build/share/ipfc/* COPYING AUTHORS README.md "$(DESTDIR)$(PREFIX)/share/ipfc/"
 package: check
-	$(MAKE) install DESTDIR="$(CURDIR)/build/stage" PREFIX=/wipfc
-	tar -czf build/wipfc-macos-$(shell uname -m).tar.gz -C build/stage wipfc
+	$(MAKE) install DESTDIR="$(CURDIR)/build/stage" PREFIX=/ipfc
+	tar -czf build/ipfc-macos-$(shell uname -m).tar.gz -C build/stage ipfc
 
 SWIFT = MACOSX_DEPLOYMENT_TARGET=13.0 /usr/bin/swiftc -module-cache-path build/modules
-APP = build/INF Reader.app/Contents
+APP = build/infviewer.app/Contents
 .PHONY: viewer viewer-check
 viewer: all
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
-	$(SWIFT) -O viewer/Book.swift viewer/Bitmap.swift viewer/Recover.swift viewer/Reader.swift -o "$(APP)/MacOS/INFReader"
+	$(SWIFT) -O viewer/Book.swift viewer/Bitmap.swift viewer/Recover.swift viewer/Reader.swift -o "$(APP)/MacOS/infviewer"
 	cp viewer/Info.plist "$(APP)/"
-	cp viewer/INFReader.icns COPYING AUTHORS "$(APP)/Resources/"
-	build/bin/wipfc -q -i viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
-	codesign --force --sign - "build/INF Reader.app"
-	ditto -c -k --keepParent "build/INF Reader.app" build/INF-Reader.zip
+	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"
+	build/bin/ipfc -q -i viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
+	codesign --force --sign - "build/infviewer.app"
+	ditto -c -k --keepParent "build/infviewer.app" build/infviewer.zip
 
 viewer-check: viewer
 	$(SWIFT) viewer/Book.swift viewer/Bitmap.swift viewer/Check.swift -o build/read
 	mkdir -p build/books
 	set -e; export IPFCARTWORK=test/pos IPFCIMBED=test/pos; \
 	for i in 1 2 3 4 5 6 7 8 9 10; do \
-	    build/bin/wipfc -q -i test/pos/pos$$i.ipf build/books/pos$$i.inf; \
+	    build/bin/ipfc -q -i test/pos/pos$$i.ipf build/books/pos$$i.inf; \
 	done
 	build/read build/books/pos*.inf "$(APP)/Resources/Sample.inf"
 

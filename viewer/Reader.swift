@@ -221,7 +221,7 @@ struct Library: View {
                 Button("Open an INF book…", action: open)
             }
         }
-        .navigationTitle(session.book?.title ?? "INF Reader")
+        .navigationTitle(session.book?.title ?? "infviewer")
         .toolbar {
             Button {
                 session.columns = .all
@@ -261,7 +261,7 @@ struct Library: View {
             }
         }
         .onOpenURL { load($0) }
-        .alert("INF Reader", isPresented: Binding(get: { session.error != nil },
+        .alert("infviewer", isPresented: Binding(get: { session.error != nil },
             set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }
         } message: { Text(session.error ?? "") }

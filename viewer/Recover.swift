@@ -135,9 +135,9 @@ extension Book {
         try source.write(to: staging.appendingPathComponent("book.ipf"), atomically: true, encoding: .utf8)
         let report = """
         UTF-8 IPF reconstruction from code page \(codePage), \(topics.count) topics.
-        Run this command in this folder with the macOS port of WIPFC.
+        Run this command in this folder with ipfc for macOS.
 
-        wipfc -i -l \(profile) book.ipf
+        ipfc -i -l \(profile) book.ipf
 
         Comments, macros, includes and original asset names cannot be recovered.
         Tables use fixed-width text. Presentation and external actions are omitted.

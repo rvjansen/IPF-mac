@@ -23,7 +23,7 @@ root=$PWD
 work=$(mktemp -d "$root/build/test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-compiler=$root/build/bin/wipfc
+compiler=$root/build/bin/ipfc
 for i in 1 2 3 4 5 6 7 8 9 10; do
     "$compiler" -q -i "$root/test/pos/pos$i.ipf" "pos$i.inf"
     file "pos$i.inf" | grep -q 'OS/2 INF'
