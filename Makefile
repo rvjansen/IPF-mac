@@ -54,7 +54,7 @@ APP = build/INF Reader.app/Contents
 .PHONY: viewer viewer-check
 viewer: all
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
-	$(SWIFT) -O viewer/Book.swift viewer/Reader.swift -o "$(APP)/MacOS/INFReader"
+	$(SWIFT) -O viewer/Book.swift viewer/Bitmap.swift viewer/Reader.swift -o "$(APP)/MacOS/INFReader"
 	cp viewer/Info.plist "$(APP)/"
 	cp COPYING AUTHORS "$(APP)/Resources/"
 	build/bin/wipfc -q -i viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
@@ -62,7 +62,7 @@ viewer: all
 	ditto -c -k --keepParent "build/INF Reader.app" build/INF-Reader.zip
 
 viewer-check: viewer
-	$(SWIFT) viewer/Book.swift viewer/Check.swift -o build/read
+	$(SWIFT) viewer/Book.swift viewer/Bitmap.swift viewer/Check.swift -o build/read
 	mkdir -p build/books
 	set -e; export IPFCARTWORK=test/pos IPFCIMBED=test/pos; \
 	for i in 1 2 3 4 5 6 7 8 9 10; do \

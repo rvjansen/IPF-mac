@@ -65,11 +65,19 @@ archive is `build/INF-Reader.zip`.
 
 The app opens a four-topic sample book. Click + or − beside a chapter
 to expand or collapse its subtopics. Expand all and Collapse all apply
-to the whole book. Filtering searches headings inside folded chapters.
+to the whole book. Search includes headings and text inside folded chapters.
 Clearing the filter reveals the selected topic. Press Command-O to select an OS/2
-INF file. Filter the contents by heading, use Command-[ and Command-] to
+INF file. Use Command-[ and Command-] to
 move between topics. Tables, examples and diagrams marked as monospaced
 use a fixed-width font automatically and scroll horizontally. The toolbar
-font toggle extends fixed-width text to the whole topic. This
-version presents selectable plain text with image placeholders. It skips
-styles and link actions. Windows installation INF files are unsupported.
+font toggle extends fixed-width text to the whole topic.
+
+Press Command-F to search across the book. Search results include a short
+excerpt, and the reader highlights matches. Press Return to select the
+first result. Click an underlined cross-reference or footnote to follow it.
+Use the curved back arrow or Command-Left to return.
+
+The viewer displays raw and LZW-compressed OS/2 core bitmaps at 1, 4, 8
+and 24 bits per pixel. Wide images scroll horizontally. Image-map hotspots,
+external book links, executable actions and Windows installer INF files
+are unsupported.

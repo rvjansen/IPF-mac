@@ -13,6 +13,13 @@ struct Reader: App {
 }
 
 final class Session: ObservableObject {
+    @Published var history = [Int]()
+    var excerpts = [Int: String]()
+    @Published var hits = [Book.Hit]() {
+        didSet { excerpts = Dictionary(uniqueKeysWithValues: hits.map { ($0.index, $0.excerpt) }) }
+    }
+    @Published var searching = false
+    @Published var columns = NavigationSplitViewVisibility.all
     var chapters = Chapters()
     @Published var collapsed = Set<Int>()
 
@@ -43,14 +50,14 @@ final class Session: ObservableObject {
 
 struct Library: View {
     @StateObject private var session = Session()
+    @FocusState private var searchFocused: Bool
+
     private var matches: [Int] {
-        guard let book = session.book else { return [] }
+        guard session.book != nil else { return [] }
         if session.query.isEmpty {
             return session.chapters.visible(collapsed: session.collapsed)
         }
-        return book.topics.indices.filter {
-            book.topics[$0].title.localizedCaseInsensitiveContains(session.query)
-        }
+        return session.hits.map(\.index)
     }
 
     private func load(_ url: URL) {
@@ -59,6 +66,8 @@ struct Library: View {
             _ = try newBook.text(newBook.topics[0])
             session.chapters = Chapters(levels: newBook.topics.map(\.level))
             session.collapsed = session.chapters.branches
+            session.history = []
+            session.hits = []
             session.book = newBook
             session.query = ""
             session.selection = 0
@@ -81,7 +90,12 @@ struct Library: View {
                     Color.clear.frame(width: 20, height: 1)
                 }
             }
-            Text(topic.title).lineLimit(2).fontWeight(branch ? .semibold : .regular)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(topic.title).lineLimit(2).fontWeight(branch ? .semibold : .regular)
+                if !session.query.isEmpty, let excerpt = session.excerpts[i], !excerpt.isEmpty {
+                    Text(verbatim: excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
         }
         .padding(.leading, session.query.isEmpty ? CGFloat(session.chapters.ancestors[i].count) * 12 : 0)
         .padding(.vertical, 3)
@@ -94,13 +108,42 @@ struct Library: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $session.columns) {
             VStack(spacing: 0) {
-                TextField("Filter topics", text: $session.query)
-                    .textFieldStyle(.roundedBorder).padding(12)
+                HStack {
+                    TextField("Search entire book", text: $session.query)
+                        .textFieldStyle(.roundedBorder).focused($searchFocused)
+                        .onSubmit {
+                            if let first = session.hits.first { session.selection = first.index }
+                        }
+                    if !session.query.isEmpty {
+                        Button { session.query = "" } label: {
+                            Label("Clear Search", systemImage: "xmark.circle.fill").labelStyle(.iconOnly)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(12)
+                .task(id: session.query) {
+                    let query = session.query
+                    session.hits = []
+                    session.searching = false
+                    guard !query.isEmpty, let book = session.book else { return }
+                    session.searching = true
+                    do {
+                        try await Task.sleep(nanoseconds: 180_000_000)
+                        let results = try await book.search(query)
+                        try Task.checkCancellation()
+                        session.hits = results
+                        session.searching = false
+                    } catch { return }
+                }
                 ScrollViewReader { proxy in
                     List(selection: $session.selection) {
-                        if let book = session.book {
+                        if session.searching {
+                            ProgressView("Searching…").controlSize(.small)
+                        } else if !session.query.isEmpty && session.hits.isEmpty {
+                            Text("No matching topics").foregroundStyle(.secondary)
+                        } else if let book = session.book {
                             Section(session.query.isEmpty ? "Contents" : "Search results") {
                                 ForEach(matches, id: \.self) { i in
                                     topicRow(book.topics[i], i).tag(i).id(i)
@@ -137,7 +180,14 @@ struct Library: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 275, max: 420)
         } detail: {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
-                Page(book: book, index: i, size: session.size, mono: session.monospaced)
+                Page(book: book, index: i, size: session.size, mono: session.monospaced, query: session.query)
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard url.scheme == "inf-topic", let dest = Int(url.lastPathComponent),
+                              book.topics.indices.contains(dest) else { return .discarded }
+                        if i != dest { session.history.append(i) }
+                        session.navigate(to: dest)
+                        return .handled
+                    })
                     .id(i)
             } else {
                 Button("Open an INF book…", action: open)
@@ -145,6 +195,17 @@ struct Library: View {
         }
         .navigationTitle(session.book?.title ?? "INF Reader")
         .toolbar {
+            Button {
+                session.columns = .all
+                DispatchQueue.main.async { searchFocused = true }
+            } label: {
+                Label("Search Book", systemImage: "magnifyingglass")
+            }.keyboardShortcut("f")
+            Button {
+                if let previous = session.history.popLast() { session.navigate(to: previous) }
+            } label: {
+                Label("Back to Reference", systemImage: "arrow.uturn.backward")
+            }.disabled(session.history.isEmpty).keyboardShortcut(.leftArrow)
             Button(action: open) { Label("Open Book", systemImage: "folder") }
                 .keyboardShortcut("o")
             Button { session.navigate(to: (session.selection ?? 0) - 1) } label: {
@@ -178,6 +239,33 @@ struct Page: View {
     let index: Int
     let size: CGFloat
     let mono: Bool
+    let query: String
+
+    private func styled(_ block: Book.Block) -> AttributedString {
+        let text = block.text
+        var value = AttributedString(text)
+        for link in block.links {
+            let start = text.utf8.index(text.utf8.startIndex, offsetBy: link.range.lowerBound)
+            let end = text.utf8.index(text.utf8.startIndex, offsetBy: link.range.upperBound)
+            if let a = AttributedString.Index(start, within: value),
+               let b = AttributedString.Index(end, within: value) {
+                value[a..<b].link = URL(string: "inf-topic:///\(link.target)")
+                value[a..<b].underlineStyle = .single
+            }
+        }
+        if !query.isEmpty {
+            var cursor = text.startIndex
+            while let match = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive],
+                                         range: cursor..<text.endIndex), match.upperBound > cursor {
+                if let a = AttributedString.Index(match.lowerBound, within: value),
+                   let b = AttributedString.Index(match.upperBound, within: value) {
+                    value[a..<b].backgroundColor = Color.yellow.opacity(0.35)
+                }
+                cursor = match.upperBound
+            }
+        }
+        return value
+    }
 
     var body: some View {
         ScrollView {
@@ -189,9 +277,11 @@ struct Page: View {
                 if let blocks = try? book.blocks(book.topics[index]) {
                     ForEach(blocks.indices, id: \.self) { i in
                         let block = blocks[i]
-                        if block.fixed {
+                        if let offset = block.image {
+                            EmbeddedImage(book: book, offset: offset)
+                        } else if block.fixed {
                             ScrollView(.horizontal) {
-                                Text(verbatim: block.text)
+                                Text(styled(block))
                                     .font(.custom("Menlo-Regular", fixedSize: size))
                                     .kerning(0)
                                     .fixedSize(horizontal: true, vertical: true)
@@ -199,7 +289,7 @@ struct Page: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
-                            Text(verbatim: block.text)
+                            Text(styled(block))
                                 .font(.system(size: size, design: mono ? .monospaced : .default))
                                 .lineSpacing(mono ? 0 : 5)
                         }
@@ -212,5 +302,24 @@ struct Page: View {
             .padding(36)
         }
         .background(Color(nsColor: .textBackgroundColor))
+    }
+}
+
+struct EmbeddedImage: View {
+    let book: Book
+    let offset: Int
+
+    var body: some View {
+        if let bitmap = try? book.bitmap(at: offset) {
+            ScrollView(.horizontal) {
+                Image(decorative: bitmap, scale: 1)
+                    .interpolation(.none)
+                    .fixedSize()
+                    .padding(.bottom, 8)
+            }
+        } else {
+            Label("Image unavailable", systemImage: "photo")
+                .foregroundStyle(.secondary)
+        }
     }
 }

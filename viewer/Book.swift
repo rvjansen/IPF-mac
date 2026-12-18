@@ -9,7 +9,7 @@ struct Book {
 
     let title: String
     let topics: [Topic]
-    private let bytes: Bytes
+    let bytes: Bytes
     private let words: [String]
     private let cellTable: Int
     private let cellCount: Int
@@ -26,7 +26,7 @@ struct Book {
     }
 
     // The packed OS/2 records are little-endian and frequently unaligned.
-    private struct Bytes {
+    struct Bytes {
         let data: Data
         func byte(_ p: Int) throws -> Int {
             guard data.indices.contains(p) else { throw Failure.malformed }
@@ -95,9 +95,37 @@ struct Book {
         topics = list
     }
 
+    struct Link {
+        let target: Int
+        let range: Range<Int>  // UTF-8 byte offsets within the block
+    }
+
     struct Block {
         let text: String
         let fixed: Bool
+        let links: [Link]
+        let image: Int?
+    }
+
+    struct Hit {
+        let index: Int
+        let excerpt: String
+    }
+
+    func search(_ query: String) async throws -> [Hit] {
+        var hits = [Hit]()
+        for (i, topic) in topics.enumerated() {
+            try Task.checkCancellation()
+            let body = (try? text(topic)) ?? ""
+            if let match = body.localizedStandardRange(of: query) {
+                let start = body.index(match.lowerBound, offsetBy: -30, limitedBy: body.startIndex) ?? body.startIndex
+                let excerpt = body[start...].prefix(105).replacingOccurrences(of: "\n", with: " ")
+                hits.append(Hit(index: i, excerpt: (start == body.startIndex ? "" : "…") + excerpt))
+            } else if topic.title.localizedStandardContains(query) {
+                hits.append(Hit(index: i, excerpt: ""))
+            }
+        }
+        return hits
     }
 
     func text(_ topic: Topic) throws -> String {
@@ -110,9 +138,31 @@ struct Book {
         var result = ""
         var spacing = true
         var pendingSpace = false
+        var links = [Link]()
+        var target: Int?
+        var linkStart = 0
+        func closeLink() {
+            if let target, linkStart < result.utf8.count {
+                links.append(Link(target: target, range: linkStart..<result.utf8.count))
+            }
+            target = nil
+        }
         func flush() {
+            let continuation = target
+            closeLink()
+            let prefix = result.utf8.prefix { $0 == 10 }.count
             let text = result.trimmingCharacters(in: .newlines)
-            if !text.isEmpty { blocks.append(Block(text: text, fixed: fixed)) }
+            if !text.isEmpty {
+                let adjusted = links.compactMap { link -> Link? in
+                    let low = max(0, link.range.lowerBound - prefix)
+                    let high = min(text.utf8.count, link.range.upperBound - prefix)
+                    return low < high ? Link(target: link.target, range: low..<high) : nil
+                }
+                blocks.append(Block(text: text, fixed: fixed, links: adjusted, image: nil))
+            }
+            links.removeAll()
+            target = continuation
+            linkStart = 0
             result = ""
             pendingSpace = false
         }
@@ -142,13 +192,29 @@ struct Book {
                 case 255:
                     let size = try bytes.byte(p)
                     guard size >= 2, p + size <= end else { throw Failure.malformed }
-                    switch try bytes.byte(p+1) {
+                    let kind = try bytes.byte(p+1)
+                    switch kind {
+                    case 5, 7:
+                        closeLink()
+                        if size >= 4 {
+                            let destination = try bytes.word(p+2)
+                            if topics.indices.contains(destination) {
+                                target = destination
+                                linkStart = result.utf8.count
+                            }
+                        }
+                    case 8, 24: closeLink()
                     case 11, 12:
                         flush()
                         fixed = try bytes.byte(p+1) == 11
-                    case 14:
-                        result += "\n[Image]\n"
-                        pendingSpace = false
+                    case 14, 15:
+                        if kind == 15 {
+                            guard size >= 8, try bytes.byte(p+2) == 0 else { break }
+                        }
+                        guard size >= 7 else { throw Failure.malformed }
+                        let offset = try bytes.offset(p + (kind == 14 ? 3 : 4))
+                        flush()
+                        blocks.append(Block(text: "", fixed: false, links: [], image: offset))
                     default: break
                     }
                     p += size
@@ -156,7 +222,10 @@ struct Book {
                     guard token < count else { throw Failure.malformed }
                     let id = try bytes.word(local + token * 2)
                     guard words.indices.contains(id) else { throw Failure.malformed }
-                    if pendingSpace { result += " " }
+                    if pendingSpace {
+                        if target != nil && linkStart == result.utf8.count { linkStart += 1 }
+                        result += " "
+                    }
                     result += words[id]
                     budget -= words[id].utf8.count
                     // Tables and examples encode their own spaces in dictionary words.
