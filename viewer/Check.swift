@@ -13,6 +13,15 @@ import Foundation
             let book = try Book(url: url)
             let pages = try book.topics.map { try book.text($0) }
             count += pages.count
+            if book.title == "REXX Tips & Tricks, Version 3.60",
+               let topic = book.topics.first(where: { $0.title == "Using PMREXX" }) {
+                let blocks = try book.blocks(topic)
+                let diagram = blocks.first { $0.fixed && $0.text.contains("PMREXX") }
+                let rows = diagram?.text.components(separatedBy: "\n") ?? []
+                precondition(rows.count == 8 && rows.allSatisfy { $0.count == 58 })
+                precondition(rows[2].contains(">>──PMREXX"))
+                print("Verified PMREXX diagram alignment")
+            }
             switch url.lastPathComponent {
             case "pos1.inf":
                 precondition(book.topics[0].title == "Heading 1" && pages[0] == "Text outside of a paragraph")

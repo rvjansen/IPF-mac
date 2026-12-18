@@ -192,7 +192,8 @@ struct Page: View {
                         if block.fixed {
                             ScrollView(.horizontal) {
                                 Text(verbatim: block.text)
-                                    .font(.system(size: size, design: .monospaced))
+                                    .font(.custom("Menlo-Regular", fixedSize: size))
+                                    .kerning(0)
                                     .fixedSize(horizontal: true, vertical: true)
                                     .padding(.bottom, 8)
                             }
