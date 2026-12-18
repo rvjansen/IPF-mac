@@ -63,7 +63,10 @@ machine's architecture. Launch it from Finder or run
 `open "build/INF Reader.app"` in Terminal. The standalone, ad hoc signed
 archive is `build/INF-Reader.zip`.
 
-The app opens a four-topic sample book. Press Command-O to select an OS/2
+The app opens a four-topic sample book. Click + or − beside a chapter
+to expand or collapse its subtopics. Expand all and Collapse all apply
+to the whole book. Filtering searches headings inside folded chapters.
+Clearing the filter reveals the selected topic. Press Command-O to select an OS/2
 INF file. Filter the contents by heading, use Command-[ and Command-] to
 move between topics, or switch to fixed-width text for diagrams. This
 version presents selectable plain text with image placeholders. It skips

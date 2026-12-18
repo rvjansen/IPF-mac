@@ -2,6 +2,7 @@
 :title.INF Reader
 :h1 res=1.Reading OS/2 books
 :p.Press Command&plus.O or click the folder to open an OS/2 INF book.
+:p.Click the plus beside a chapter to show its topics. Click the minus to fold it again.
 :p.Select a topic in the sidebar to read it. Type part of a heading in the filter field to narrow the list.
 :h2 res=2.Moving between topics
 :p.Use the arrow buttons to move one topic at a time. The keyboard shortcuts are Command&plus.[ and Command&plus.].

@@ -144,3 +144,27 @@ struct Book {
         return result.trimmingCharacters(in: .newlines)
     }
 }
+
+// Topic numbers remain stable when branches are hidden or filtered.
+struct Chapters {
+    let ancestors: [[Int]]
+    let branches: Set<Int>
+
+    init(levels: [Int] = []) {
+        var path = [Int]()
+        var parents = [[Int]]()
+        var branches = Set<Int>()
+        for i in levels.indices {
+            while let last = path.last, levels[last] >= levels[i] { path.removeLast() }
+            if let parent = path.last { branches.insert(parent) }
+            parents.append(path)
+            path.append(i)
+        }
+        self.ancestors = parents
+        self.branches = branches
+    }
+
+    func visible(collapsed: Set<Int>) -> [Int] {
+        ancestors.indices.filter { collapsed.isDisjoint(with: ancestors[$0]) }
+    }
+}

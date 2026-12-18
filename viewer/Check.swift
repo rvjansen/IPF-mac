@@ -2,6 +2,11 @@ import Foundation
 
 @main struct Check {
     static func main() throws {
+        let tree = Chapters(levels: [1, 2, 4, 2, 1, 2])
+        precondition(tree.branches == [0, 1, 4])
+        precondition(tree.visible(collapsed: tree.branches) == [0, 4])
+        precondition(tree.visible(collapsed: [1, 4]) == [0, 1, 3, 4])
+        precondition(tree.visible(collapsed: tree.branches.subtracting(tree.ancestors[2])) == [0, 1, 2, 3, 4])
         var count = 0
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
@@ -25,6 +30,8 @@ import Foundation
             case "pos2.inf":
                 precondition(pages[0].contains("paragraph, with punctuation"))
             case "Sample.inf":
+                let chapters = Chapters(levels: book.topics.map(\.level))
+                precondition(chapters.visible(collapsed: chapters.branches) == [0, 3])
                 precondition(pages.count == 4 && pages[2].contains("┌") && pages[0].contains("Command+O"))
             default: break
             }
