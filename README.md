@@ -54,3 +54,17 @@ in an OS/2 viewer and Intel Mac execution remain unverified.
 See COPYING and AUTHORS. Any use, including reproduction, modification or
 distribution, constitutes acceptance of the Sybase Open Watcom Public
 License 1.0. If you do not accept all its terms, do not use the code.
+
+## INF Reader for macOS
+
+Run `make viewer-check` with Xcode's Swift compiler to build the SwiftUI
+viewer and check its decoder. The app targets macOS 13 or later on the build
+machine's architecture. Launch it from Finder or run
+`open "build/INF Reader.app"` in Terminal. The standalone, ad hoc signed
+archive is `build/INF-Reader.zip`.
+
+The app opens a four-topic sample book. Press Command-O to select an OS/2
+INF file. Filter the contents by heading, use Command-[ and Command-] to
+move between topics, or switch to fixed-width text for diagrams. This
+version presents selectable plain text with image placeholders. It skips
+styles and link actions. Windows installation INF files are unsupported.

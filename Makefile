@@ -48,3 +48,24 @@ install: all
 package: check
 	$(MAKE) install DESTDIR="$(CURDIR)/build/stage" PREFIX=/wipfc
 	tar -czf build/wipfc-macos-$(shell uname -m).tar.gz -C build/stage wipfc
+
+SWIFT = MACOSX_DEPLOYMENT_TARGET=13.0 /usr/bin/swiftc -module-cache-path build/modules
+APP = build/INF Reader.app/Contents
+.PHONY: viewer viewer-check
+viewer: all
+	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
+	$(SWIFT) -O viewer/Book.swift viewer/Reader.swift -o "$(APP)/MacOS/INFReader"
+	cp viewer/Info.plist "$(APP)/"
+	cp COPYING AUTHORS "$(APP)/Resources/"
+	build/bin/wipfc -q -i viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
+	codesign --force --sign - "build/INF Reader.app"
+	ditto -c -k --keepParent "build/INF Reader.app" build/INF-Reader.zip
+
+viewer-check: viewer
+	$(SWIFT) viewer/Book.swift viewer/Check.swift -o build/read
+	mkdir -p build/books
+	set -e; export IPFCARTWORK=test/pos IPFCIMBED=test/pos; \
+	for i in 1 2 3 4 5 6 7 8 9 10; do \
+	    build/bin/wipfc -q -i test/pos/pos$$i.ipf build/books/pos$$i.inf; \
+	done
+	build/read build/books/pos*.inf "$(APP)/Resources/Sample.inf"
