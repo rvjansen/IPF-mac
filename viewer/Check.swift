@@ -29,6 +29,12 @@ import Foundation
                 }
             case "pos2.inf":
                 precondition(pages[0].contains("paragraph, with punctuation"))
+            case "pos7.inf":
+                let parts = try book.blocks(book.topics[1])
+                precondition(parts.map(\.fixed) == [false, true, false])
+                precondition(parts[1].text.hasPrefix(" Row 1, column 1 Row 1, column 2 Row 1, column 3"))
+                precondition(parts[1].text.contains("                 second line"))
+                precondition(parts[2].text == "Text after the table.")
             case "Sample.inf":
                 let chapters = Chapters(levels: book.topics.map(\.level))
                 precondition(chapters.visible(collapsed: chapters.branches) == [0, 3])

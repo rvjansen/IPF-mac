@@ -154,7 +154,7 @@ struct Library: View {
                 Label("Next Topic", systemImage: "chevron.right")
             }.disabled((session.selection ?? -1) + 1 >= (session.book?.topics.count ?? 0)).keyboardShortcut("]")
             Toggle(isOn: $session.monospaced) { Label("Monospaced Text", systemImage: "textformat.abc") }
-                .help("Use a fixed-width font for tables and diagrams")
+                .help("Use a fixed-width font for the entire topic")
             Button { session.size -= 1 } label: { Label("Smaller", systemImage: "textformat.size.smaller") }
                 .disabled(session.size <= 11).keyboardShortcut("-")
             Button { session.size += 1 } label: { Label("Larger", systemImage: "textformat.size.larger") }
@@ -186,9 +186,26 @@ struct Page: View {
                     .font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
                 Text(book.topics[index].title).font(.largeTitle.bold())
                 Divider()
-                Text(verbatim: (try? book.text(book.topics[index])) ?? "Unable to decode this topic.")
-                    .font(.system(size: size, design: mono ? .monospaced : .default))
-                    .lineSpacing(mono ? 0 : 5)
+                if let blocks = try? book.blocks(book.topics[index]) {
+                    ForEach(blocks.indices, id: \.self) { i in
+                        let block = blocks[i]
+                        if block.fixed {
+                            ScrollView(.horizontal) {
+                                Text(verbatim: block.text)
+                                    .font(.system(size: size, design: .monospaced))
+                                    .fixedSize(horizontal: true, vertical: true)
+                                    .padding(.bottom, 8)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text(verbatim: block.text)
+                                .font(.system(size: size, design: mono ? .monospaced : .default))
+                                .lineSpacing(mono ? 0 : 5)
+                        }
+                    }
+                } else {
+                    Text("Unable to decode this topic.")
+                }
             }
             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             .padding(36)

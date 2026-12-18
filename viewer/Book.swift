@@ -95,10 +95,27 @@ struct Book {
         topics = list
     }
 
+    struct Block {
+        let text: String
+        let fixed: Bool
+    }
+
     func text(_ topic: Topic) throws -> String {
+        try blocks(topic).map(\.text).joined(separator: "\n")
+    }
+
+    func blocks(_ topic: Topic) throws -> [Block] {
+        var blocks = [Block]()
+        var fixed = false
         var result = ""
         var spacing = true
         var pendingSpace = false
+        func flush() {
+            let text = result.trimmingCharacters(in: .newlines)
+            if !text.isEmpty { blocks.append(Block(text: text, fixed: fixed)) }
+            result = ""
+            pendingSpace = false
+        }
         var budget = 8_000_000
         for index in topic.cells {
             guard index < cellCount else { throw Failure.malformed }
@@ -118,16 +135,21 @@ struct Book {
                     result += token == 250 ? "\n\n" : "\n"
                     pendingSpace = false
                 case 251: break
-                case 252: spacing.toggle()
+                case 252: if !fixed { spacing.toggle() }
                 case 254:
                     result += pendingSpace ? "  " : " "
                     pendingSpace = false
                 case 255:
                     let size = try bytes.byte(p)
                     guard size >= 2, p + size <= end else { throw Failure.malformed }
-                    if try bytes.byte(p+1) == 14 {
+                    switch try bytes.byte(p+1) {
+                    case 11, 12:
+                        flush()
+                        fixed = try bytes.byte(p+1) == 11
+                    case 14:
                         result += "\n[Image]\n"
                         pendingSpace = false
+                    default: break
                     }
                     p += size
                 default:
@@ -137,11 +159,13 @@ struct Book {
                     if pendingSpace { result += " " }
                     result += words[id]
                     budget -= words[id].utf8.count
-                    pendingSpace = spacing
+                    // Tables and examples encode their own spaces in dictionary words.
+                    pendingSpace = spacing && !fixed
                 }
             }
         }
-        return result.trimmingCharacters(in: .newlines)
+        flush()
+        return blocks
     }
 }
 

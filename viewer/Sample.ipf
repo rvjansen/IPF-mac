@@ -8,7 +8,7 @@
 :p.Use the arrow buttons to move one topic at a time. The keyboard shortcuts are Command&plus.[ and Command&plus.].
 :p.Select any passage and press Command&plus.C to copy it.
 :h2 res=3.Text and diagrams
-:p.Use the text size buttons to adjust the type. Switch to a fixed-width font for examples like this one.
+:p.Use the text size buttons to adjust the type. Tables and examples like this one use a fixed-width font automatically. Scroll sideways to read wide tables.
 :xmp.
   ┌─────────┐     ┌─────────┐
   │   IPF   │ ──> │   INF   │

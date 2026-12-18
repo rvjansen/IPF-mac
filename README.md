@@ -68,6 +68,8 @@ to expand or collapse its subtopics. Expand all and Collapse all apply
 to the whole book. Filtering searches headings inside folded chapters.
 Clearing the filter reveals the selected topic. Press Command-O to select an OS/2
 INF file. Filter the contents by heading, use Command-[ and Command-] to
-move between topics, or switch to fixed-width text for diagrams. This
+move between topics. Tables, examples and diagrams marked as monospaced
+use a fixed-width font automatically and scroll horizontally. The toolbar
+font toggle extends fixed-width text to the whole topic. This
 version presents selectable plain text with image placeholders. It skips
 styles and link actions. Windows installation INF files are unsupported.
