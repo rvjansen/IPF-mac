@@ -1,3 +1,4 @@
+/* Modified for native macOS support on 2026-12-18. */
 /****************************************************************************
 *
 *                            Open Watcom Project
@@ -32,6 +33,10 @@
     #define __UNIX__ __unix__
 #endif
 #include <cstdlib>
+#include <clocale>
+#include <mach-o/dyld.h>
+#include <limits.h>
+#include <unistd.h>
 #include <cstring>
 #include <iostream>
 #include "banner.h"
@@ -55,7 +60,18 @@ static void printBanner( void )
 
 int main(int argc, char **argv)
 {
+    std::setlocale(LC_ALL, "en_US.UTF-8");
     int retval( EXIT_FAILURE );
+    if (!std::getenv("WIPFC")) {
+        char path[PATH_MAX], resolved[PATH_MAX];
+        uint32_t size = sizeof path;
+        if (_NSGetExecutablePath(path, &size) == 0 && realpath(path, resolved)) {
+            std::string dir(resolved);
+            dir.erase(dir.rfind('/'));
+            dir += "/../share/wipfc";
+            if (access(dir.c_str(), R_OK) == 0) setenv("WIPFC", dir.c_str(), 0);
+        }
+    }
     Environment.add( "WIPFC" );
     if( Environment.value( "WIPFC" ).empty() ) {
         printBanner();
@@ -137,11 +153,13 @@ static void processCommandLine(int argc, char **argv, Compiler& c)
                         std::cout << "with the full name xx_YY.nls\nSee en_US.nls for an example." << std::endl;
                         info = true;
                     }
+                    else if (count + 1 >= argc) usage();
                     else
                         c.setLocalization( argv[++count] );
                     break;
                 case 'O':
                 case 'o':
+                    if (count + 1 >= argc) usage();
                     outIndex = ++count;
                     break;
                 case 'Q':
@@ -172,6 +190,8 @@ static void processCommandLine(int argc, char **argv, Compiler& c)
         }
         else if( !inIndex )
             inIndex = count;
+        else if (!outIndex)
+            outIndex = count;
         else
             std::cout << "Warning: extra filename '" << argv[count] << "' will be ignored" << std::endl;
     }
@@ -180,7 +200,9 @@ static void processCommandLine(int argc, char **argv, Compiler& c)
         c.setInputFile( fullpath );
         if( !outIndex ) {
             std::string outFile( fullpath );
-            outFile.erase( outFile.rfind( '.' ) );
+            auto dot = outFile.rfind('.');
+            if (dot != std::string::npos && dot > outFile.rfind('/') + 1)
+                outFile.erase(dot);
             if( c.outputType() == Compiler::INF )
                 outFile += ".inf";
             else

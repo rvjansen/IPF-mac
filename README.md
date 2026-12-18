@@ -1,0 +1,56 @@
+# WIPFC for macOS
+
+Native command-line port of the Open Watcom OS/2 IPF compiler. The baseline
+comes from the ow_daily tree marked change 39044, including banner headers
+from bld/watcom/h. Git history records the original import and macOS changes.
+
+## Build and use
+
+Install Apple's Command Line Tools, then run these commands from the repository.
+
+```sh
+make -j8
+build/bin/wipfc -i test/pos/pos1.ipf build/example.inf
+make check
+make package
+```
+
+Extract the archive in build/ and keep bin/ and share/ together. The executable
+finds its resources relative to its own location. Set WIPFC to override the
+resource directory. For a user-local installation run
+`make install PREFIX="$HOME/.local"`.
+
+```sh
+wipfc -i manual.ipf             # creates manual.inf
+wipfc -i manual.ipf book.inf    # explicit output
+wipfc manual.ipf                # creates manual.hlp
+wipfc -i -l de_DE manual.ipf    # German resources
+```
+
+Run from the document directory or set IPFCIMBED and IPFCARTWORK to
+colon-separated directories for includes and images.
+
+## Text and compatibility
+
+Each input file is decoded in memory as UTF-8 (optional BOM), falling back
+to the selected locale's code page. Set WIPFC_LEGACY=1 to force legacy input
+if the bytes are ambiguous. Output uses the locale's code page. Examples
+include en_US (850), fr_FR (437), and ja_JA (932). Unrepresentable characters
+can cause a conversion error. The experimental enUSUTF8 profile uses code
+page zero. Check reader support before using that profile.
+
+The macOS port uses Apple Clang, system iconv, and an anonymous temporary
+file for bitmap data. The Japanese profile omits the unused RemoveNL range
+whose final byte pair is invalid CP932.
+
+The checks exercise the ten original positive documents, including pos8a
+via pos8, and the ten diagnostic cases. They use file and Open Watcom's
+ipfcdump to inspect the generated files and extract bitmaps. Additional
+tests compare UTF-8 and OEM inputs. These are structural checks. Rendering
+in an OS/2 viewer and Intel Mac execution remain unverified.
+
+## License
+
+See COPYING and AUTHORS. Any use, including reproduction, modification or
+distribution, constitutes acceptance of the Sybase Open Watcom Public
+License 1.0. If you do not accept all its terms, do not use the code.

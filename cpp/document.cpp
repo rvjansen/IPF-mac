@@ -1,3 +1,20 @@
+/* Modified for native macOS support on 2026-12-18.
+Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
+
+This file contains Original Code and/or Modifications of Original Code as
+defined in and that are subject to the Sybase Open Watcom Public License
+version 1.0 (the 'License').  You may not use this file except in compliance
+with the License.  BY USING THIS FILE YOU AGREE TO ALL TERMS AND CONDITIONS OF
+THE LICENSE.  A copy of the License is provided with the Original Code and
+Modifications, and is also available at www.sybase.com/developer/opensource.
+
+The Original Code and all software distributed under the License are
+distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESS
+OR IMPLIED, AND SYBASE AND ALL CONTRIBUTORS HEREBY DISCLAIM ALL SUCH
+WARRANTIES, INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.  Please
+see the License for the specific language governing rights and limitations
+under the License. */
 /****************************************************************************
 *
 *                            Open Watcom Project
@@ -159,6 +176,7 @@
 #if defined( __unix__ ) && !defined( __UNIX__ )
     #define __UNIX__ __unix__
 #endif
+#include "encoding.hpp"
 #include <algorithm>
 #include <functional>
 #include <cstdio>
@@ -204,7 +222,7 @@ Document::Document( Compiler& c, const char* loc ) :
     fonts.reset( new FontCollection( codePage() ) );
     FontEntry fnt;
     char buffer[ sizeof( fnt.faceName ) ];
-    size_t size( std::wcstombs( buffer, cgraphicFontFaceName().c_str(), sizeof( fnt.faceName ) ) );
+    size_t size( encodeField( buffer, cgraphicFontFaceName().c_str(), sizeof( fnt.faceName ) ) );
     if( size == static_cast< size_t>( -1 ) )
         throw FatalError( ERR_T_CONV );
     std::strncpy( fnt.faceName, buffer, sizeof( fnt.faceName ) );
@@ -562,10 +580,8 @@ void Document::makeIndexes()
 void Document::makeBitmaps()
 {
     if( !bitmapNames.empty() ) {
-        //could use tmpfile...
-        tmpName = Environment.value( "TMP" );
-        tmpName += std::tmpnam( NULL );
-        std::FILE* tmp( std::fopen( tmpName.c_str(), "wb" ) );
+        bitmapFile.reset(std::tmpfile());
+        auto tmp = bitmapFile.get();
         if( !tmp )
             throw FatalIOError( ERR_OPEN, L"(temporary file for bitmaps)" );
         //get IPFCARTWORK from env
@@ -591,7 +607,7 @@ void Document::makeBitmaps()
         try {
             for( BitmapNameIter itr = bitmapNames.begin(); itr != bitmapNames.end(); ++itr ) {
                 std::string fname;
-                wtombstring( itr->first, fname );
+                fname = utf8(itr->first);
                 for( size_t count = 0; count < paths.size(); ++count ) {
                     std::string fullname( paths[ count ] );
                     if( !fullname.empty() )
@@ -621,16 +637,11 @@ void Document::makeBitmaps()
             }
         }
         catch( FatalError& e ) {
-            std::fclose( tmp );
-            std::remove( tmpName.c_str() );
             throw e;
         }
         catch( FatalIOError& e ) {
-            std::fclose( tmp );
-            std::remove( tmpName.c_str() );
             throw e;
         }
-        std::fclose( tmp );
     }
 }
 /***************************************************************************/
@@ -639,9 +650,7 @@ STD1::uint32_t Document::writeBitmaps( std::FILE* out )
     STD1::uint32_t offset( 0 );
     if( !bitmapNames.empty() ) {
         offset = std::ftell( out );
-        std::FILE* tmp( std::fopen( tmpName.c_str(), "rb" ) );
-        if( !tmp )
-            throw FatalIOError( ERR_OPEN, L"(temporary file for bitmaps)" );
+        auto tmp = bitmapFile.get();
         std::fseek( tmp, 0L, SEEK_END );
         STD1::uint32_t length( std::ftell( tmp ) );
         std::fseek( tmp, 0L, SEEK_SET );
@@ -663,17 +672,11 @@ STD1::uint32_t Document::writeBitmaps( std::FILE* out )
             }
         }
         catch( FatalError& e ) {
-            std::fclose( tmp );
-            std::remove( tmpName.c_str() );
             throw e;
         }
         catch( FatalIOError& e ) {
-            std::fclose( tmp );
-            std::remove( tmpName.c_str() );
             throw e;
         }
-        std::fclose( tmp );
-        std::remove( tmpName.c_str() );
     }
     return offset;
 }

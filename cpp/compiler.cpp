@@ -1,3 +1,20 @@
+/* Modified for native macOS support on 2026-12-18.
+Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
+
+This file contains Original Code and/or Modifications of Original Code as
+defined in and that are subject to the Sybase Open Watcom Public License
+version 1.0 (the 'License').  You may not use this file except in compliance
+with the License.  BY USING THIS FILE YOU AGREE TO ALL TERMS AND CONDITIONS OF
+THE LICENSE.  A copy of the License is provided with the Original Code and
+Modifications, and is also available at www.sybase.com/developer/opensource.
+
+The Original Code and all software distributed under the License are
+distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESS
+OR IMPLIED, AND SYBASE AND ALL CONTRIBUTORS HEREBY DISCLAIM ALL SUCH
+WARRANTIES, INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.  Please
+see the License for the specific language governing rights and limitations
+under the License. */
 /****************************************************************************
 *
 *                            Open Watcom Project
@@ -33,6 +50,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <sys/stat.h>
 #include "compiler.hpp"
 #include "document.hpp"
 #include "errors.hpp"
@@ -61,14 +79,6 @@ Compiler::~Compiler()
         delete *iter;
 }
 /*****************************************************************************/
-void Compiler::setInputFile( std::string& name )
-{
-    std::wstring* wname( new std::wstring() );
-    mbtowstring( name, *wname );
-    wname = addFileName( wname );
-    inFiles.push_back( new IpfFile( wname ) );
-}
-/*****************************************************************************/
 std::wstring* Compiler::addFileName( std::wstring* name )
 {
     std::pair< FileNameIter, bool > status( fileNames.insert( name ) );
@@ -81,9 +91,17 @@ int Compiler::compile()
 {
     int retval( EXIT_SUCCESS );
     std::auto_ptr< Document > doc( new Document( *this, loc ) );
+    // The document selects the fallback code page for legacy source files.
+    std::wstring name;
+    mbtowstring(inputPath, name);
+    inFiles.push_back(new IpfFile(addFileName(new std::wstring(name))));
     doc->setOutputType( outType );
     doc->parse( lexer.get() );
     doc->build();
+    struct stat input, output;
+    if (stat(inputPath.c_str(), &input) == 0 && stat(outFileName.c_str(), &output) == 0 &&
+        input.st_dev == output.st_dev && input.st_ino == output.st_ino)
+        throw FatalIOError(ERR_OPEN, L"output would overwrite input");
     std::FILE* out( std::fopen( outFileName.c_str() , "wb" ) );
     if( !out )
         throw FatalIOError( ERR_OPEN, L"for inf or hlp output" );
@@ -98,7 +116,7 @@ int Compiler::compile()
         retval = EXIT_FAILURE;
         printError( e.code, e.fname );
     }
-    std::fclose( out );
+    if (std::fclose(out) != 0) throw FatalError(ERR_WRITE);
     if( xref ) {
         //TODO: convert to ostream when streams and strings mature
         std::string fname( outFileName );

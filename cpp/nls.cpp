@@ -1,3 +1,20 @@
+/* Modified for native macOS support on 2026-12-18.
+Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
+
+This file contains Original Code and/or Modifications of Original Code as
+defined in and that are subject to the Sybase Open Watcom Public License
+version 1.0 (the 'License').  You may not use this file except in compliance
+with the License.  BY USING THIS FILE YOU AGREE TO ALL TERMS AND CONDITIONS OF
+THE LICENSE.  A copy of the License is provided with the Original Code and
+Modifications, and is also available at www.sybase.com/developer/opensource.
+
+The Original Code and all software distributed under the License are
+distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESS
+OR IMPLIED, AND SYBASE AND ALL CONTRIBUTORS HEREBY DISCLAIM ALL SUCH
+WARRANTIES, INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.  Please
+see the License for the specific language governing rights and limitations
+under the License. */
 /****************************************************************************
 *
 *                            Open Watcom Project
@@ -31,6 +48,8 @@
 #if defined(__unix__) && !defined(__UNIX__)
     #define __UNIX__ __unix__
 #endif
+#include "encoding.hpp"
+#include <sstream>
 #include <cstdlib>
 #include <cstring>
 #ifdef __UNIX__
@@ -85,23 +104,11 @@ void Nls::setCodePage( int cp )
 /*****************************************************************************/
 void Nls::readEntityFile( std::FILE *entty )
 {
-    char    buffer[ 256 ];
-    wchar_t text[ 256 ];
-    int     offset;
-    wchar_t c;
-    while( std::fgets( buffer, sizeof( buffer ) / sizeof( char ), entty ) ) {
-        size_t len = std::strlen( buffer );
-        killEOL( buffer + len - 1 );
-        offset = std::mbtowc( &c, buffer, len );
-        if( offset == -1 )
-            throw FatalError( ERR_T_CONV );
-        if( offset > 1 )
-            useDBCS = true;
-        len = std::mbstowcs( text, buffer + offset, sizeof( text ) / sizeof( wchar_t ) );
-        if( len == static_cast< size_t >( -1 ))
-            throw FatalError( ERR_T_CONV );
-        text[ len ] = L'\0';
-        entityMap.insert( std::map< std::wstring, wchar_t >::value_type( text, c ) );
+    std::wistringstream lines(readText(entty, false));
+    std::wstring line;
+    while (std::getline(lines, line)) {
+        if (!line.empty() && line.back() == L'\r') line.pop_back();
+        if (line.size() > 1) entityMap.emplace(line.substr(1), line.front());
     }
 }
 /*****************************************************************************/
@@ -119,11 +126,15 @@ void Nls::setLocalization( const char *loc)
     std::FILE *nls = std::fopen( path.c_str(), "r" );
     if( nls == 0 )
         throw FatalError( ERR_LANG );
-    readNLS( nls );
-    std::fclose( nls );
-#ifdef __UNIX__
-    std::setlocale( LC_ALL, loc );  //this doesn't really do anything in OW either
-#endif
+    char line[256];
+    int page = 850;
+    while (std::fgets(line, sizeof line, nls))
+        if (std::sscanf(line, "CodePage=%d", &page) == 1) break;
+    std::rewind(nls);
+    selectEncoding(page);
+    useDBCS = page == 932 || page == 934 || page == 938;
+    readNLS(nls);
+    std::fclose(nls);
     setCodePage( country.codePage );
 }
 /*****************************************************************************/
@@ -132,11 +143,11 @@ void Nls::readNLS( std::FILE *nls )
     wchar_t  buffer[ 256 ];
     wchar_t* value;
     bool     doGrammer( false );
-    while( std::fgetws( buffer, sizeof( buffer ) / sizeof( wchar_t ), nls )) {
-        size_t len( std::wcslen( buffer ) );
-        killEOL( buffer + len - 1 );
-        if( len == 1 )
-            continue;               //skip blank lines
+    std::wistringstream lines(readText(nls, false));
+    while (lines.getline(buffer, 256)) {
+        size_t len = std::wcslen(buffer);
+        if (len && buffer[len-1] == L'\r') buffer[--len] = 0;
+        if (!len) continue;
         if( buffer[0] == L'#' )
             continue;               //skip comments
         if( ( value = std::wcschr( buffer, L'=' ) ) != 0 ) {
@@ -288,7 +299,7 @@ STD1::uint32_t Nls::CountryDef::write( std::FILE *out ) const
 /*****************************************************************************/
 void Nls::SbcsGrammerDef::setDefaultBits( NlsRecType type )
 {
-    static const char defbits[ 2 ][ 32 ] = {\
+    static const unsigned char defbits[ 2 ][ 32 ] = {\
         { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xc0, 
           0x7f, 0xff, 0xff, 0xe0, 0x7f, 0xff, 0xff, 0xe0, 
           0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 

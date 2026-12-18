@@ -1,3 +1,20 @@
+/* Modified for native macOS support on 2026-12-18.
+Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
+
+This file contains Original Code and/or Modifications of Original Code as
+defined in and that are subject to the Sybase Open Watcom Public License
+version 1.0 (the 'License').  You may not use this file except in compliance
+with the License.  BY USING THIS FILE YOU AGREE TO ALL TERMS AND CONDITIONS OF
+THE LICENSE.  A copy of the License is provided with the Original Code and
+Modifications, and is also available at www.sybase.com/developer/opensource.
+
+The Original Code and all software distributed under the License are
+distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESS
+OR IMPLIED, AND SYBASE AND ALL CONTRIBUTORS HEREBY DISCLAIM ALL SUCH
+WARRANTIES, INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.  Please
+see the License for the specific language governing rights and limitations
+under the License. */
 /****************************************************************************
 *
 *                            Open Watcom Project
@@ -31,6 +48,7 @@
 #if defined( __unix__ ) && !defined( __UNIX__ )
     #define __UNIX__ __unix__
 #endif
+#include "encoding.hpp"
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -118,60 +136,12 @@ void killEOL( wchar_t * text )
 /*****************************************************************************/
 std::string canonicalPath( char* arg )
 {
-    std::auto_ptr< char > cwd( ::getcwd( 0, 0 ) );
-    std::string fullpath( cwd.get() );
-    std::string inFile( arg );
-#ifdef __UNIX__
-    const char* srchstr = "../";
-    char sep = '/';
-#else
-    const char* srchstr = "..\\";
-    char sep = '\\';
-#endif
-    std::string::size_type idx1( inFile.find( srchstr ) );
-    if( idx1 == 0 ) {
-        while( idx1 == 0 ) {                    //must be at start of line
-            std::string::size_type idx2( fullpath.rfind( sep ) );
-            if( idx2 != std::string::npos ) {
-                fullpath.erase( idx2 );
-                inFile.erase( idx1, 3 );
-            }
-            else if( !fullpath.empty() ) {
-#ifdef __UNIX__
-                idx2 = 0;
-#else
-                idx2 = fullpath.find( ':' );    //don't kill drive
-                if( idx2 != std::string::npos )
-                    ++idx2;
-#endif
-                fullpath.erase( idx2 );
-                inFile.erase( 0, 3 );
-                break;
-            }
-            idx1 = inFile.find( srchstr );
-        }
-        fullpath += sep;
-        fullpath += inFile;
-    }
-    else
-        fullpath = inFile;
-#ifndef __UNIX__
-    if( fullpath.size() > PATH_MAX )
-        throw FatalError( ERR_PATH_MAX );
-#endif
-    return fullpath;
+    return std::string(arg);
 }
 /*****************************************************************************/
 void wtombstring( const std::wstring& input, std::string& output )
 {
-    for( size_t index = 0; index < input.size(); ++index ) {
-        char ch[ MB_CUR_MAX + 1 ];
-        int  bytes( std::wctomb( &ch[ 0 ], input[ index ] ) );
-        if( bytes == -1 )
-            throw FatalError( ERR_T_CONV );
-        ch[ bytes ] = '\0';
-        output += ch;
-    }
+    output += encoded(input);
 }
 /*****************************************************************************/
 void mbtowstring( const std::string& input, std::wstring& output )
