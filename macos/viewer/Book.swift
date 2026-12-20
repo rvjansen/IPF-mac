@@ -170,11 +170,18 @@ struct Book {
         let range: Range<Int>  // UTF-8 byte offsets within the block
     }
 
+    struct FontSpan {
+        let code: Character
+        let range: Range<Int>  // UTF-8 byte offsets, like Link
+    }
+
     struct Block {
         let text: String
         let fixed: Bool
         let links: [Link]
         let image: Int?
+        var fonts = [FontSpan]()
+        var reflow = false
     }
 
     struct Hit {

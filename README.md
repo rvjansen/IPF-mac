@@ -55,9 +55,13 @@ UTF-8 lines from `boo_read` (release with `free`). A `#` line starts a topic
 and `>` introduces a decoded display line or control. The Swift adapter maps
 these to the same topics, blocks and links used for INF.
 
-This first version preserves fixed-width text, supports search and follows
+The viewer reflows prose and interprets common BookManager font controls for
+headings, emphasis, underlining, citations, parameters and inline code. It uses
+box characters, column spacing and example spans to identify fixed-width
+blocks. Choose Monospaced Text to keep the original line breaks throughout.
+The viewer supports search and follows
 common contents, menu, index and in-text references to their target topics.
-Embedded graphics, font changes, exact anchor positions, cross-book links
+Embedded graphics, exact anchor positions, cross-book links
 and IPF export are unsupported. Some special characters are approximated.
 The format reference is the [Geist BOO documentation](https://github.com/cyberdotgent/geist/tree/main/doc/boo-spec).
 

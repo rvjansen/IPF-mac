@@ -281,6 +281,31 @@ struct Page: View {
     private func styled(_ block: Book.Block) -> AttributedString {
         let text = block.text
         var value = AttributedString(text)
+        for span in block.fonts {
+            let start = text.utf8.index(text.startIndex, offsetBy: span.range.lowerBound)
+            let end = text.utf8.index(text.startIndex, offsetBy: span.range.upperBound)
+            guard let a = AttributedString.Index(start, within: value),
+                  let b = AttributedString.Index(end, within: value) else { continue }
+            let range = a..<b
+            if span.code == "_" || "4567".contains(span.code) {
+                value[range].underlineStyle = .single
+            }
+            // Keep character advances uniform in diagrams and examples.
+            guard !block.fixed else { continue }
+            let base = Font.system(size: size, design: mono ? .monospaced : .default)
+            let font: Font
+            switch span.code {
+            case "0", "H", "I", "J", "K", "L", "M":
+                let scale: CGFloat = "0HI".contains(span.code) ? 1.35 : 1.15
+                font = .system(size: size * scale, weight: .semibold, design: mono ? .monospaced : .default)
+            case "1", "5", "C", "V", "Z": font = base.italic()
+            case "2", "6", "8", "B", "D", "W", "P", "R": font = base.bold()
+            case "3", "7", "9": font = base.bold().italic()
+            case "E", "X", "A": font = .custom("Menlo-Regular", fixedSize: size)
+            default: continue
+            }
+            value[range].font = font
+        }
         for link in block.links {
             let start = text.utf8.index(text.utf8.startIndex, offsetBy: link.range.lowerBound)
             let end = text.utf8.index(text.utf8.startIndex, offsetBy: link.range.upperBound)
@@ -300,6 +325,18 @@ struct Page: View {
                 }
                 cursor = match.upperBound
             }
+        }
+        if block.reflow && !mono {
+            // Copy styled slices so link and search ranges survive line joining.
+            var paragraph = AttributedString()
+            for line in text.split(separator: "\n") {
+                let body = line.drop(while: { $0 == " " })
+                guard !body.isEmpty, let a = AttributedString.Index(body.startIndex, within: value),
+                      let b = AttributedString.Index(body.endIndex, within: value) else { continue }
+                if !paragraph.characters.isEmpty { paragraph.append(AttributedString(" ")) }
+                paragraph.append(AttributedString(value[a..<b]))
+            }
+            return paragraph
         }
         return value
     }

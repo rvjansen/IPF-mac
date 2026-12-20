@@ -61,9 +61,18 @@ struct BookManager {
         var links = [Book.Link]()
         var selections = [(Int, Int, Int)]()
 
+        var fonts = [Book.FontSpan]()
+        var pendingFonts = [(Int, Int, Character)]()
+        var fixed = false
+        var prose = true
+
         func flush() {
             guard !text.isEmpty else { return }
-            blocks.append(Book.Block(text: text, fixed: true, links: links, image: nil))
+            blocks.append(Book.Block(text: text, fixed: fixed, links: links, image: nil,
+                                     fonts: fonts, reflow: prose && !fixed))
+            fonts.removeAll()
+            fixed = false
+            prose = true
             text = ""
             links.removeAll()
         }
@@ -72,9 +81,21 @@ struct BookManager {
             var destination: Int?
             if line.isEmpty {
                 flush()
+                pendingFonts.removeAll()
+                selections.removeAll()
                 continue
             } else if line.first == " " {
                 row = String(line)
+            } else if line.hasPrefix("cfont ") {
+                let fields = line.split(separator: " ")
+                for i in stride(from: 1, to: fields.count - 2, by: 3) {
+                    if let start = Int(fields[i]), start >= 0,
+                       let length = Int(fields[i+1]), length > 0,
+                       let code = fields[i+2].first {
+                        pendingFonts.append((start, length, code))
+                    }
+                }
+                continue
             } else if line.hasPrefix("cselect ") {
                 let parts = line.split(separator: " ")
                 if parts.count >= 4, let start = Int(parts[1]), let length = Int(parts[2]),
@@ -102,12 +123,32 @@ struct BookManager {
             if let target = destination {
                 links.append(Book.Link(target: target, range: base..<(base+row.utf8.count)))
             }
-            for (start, length, target) in selections {
-                let prefix = row.prefix(start)
-                let end = base + prefix.utf8.count
-                let width = row.dropFirst(start).prefix(length).utf8.count
-                if width > 0 { links.append(Book.Link(target: target, range: end..<(end+width))) }
+            // BookManager positions count display characters, including indentation.
+            func span(_ start: Int, _ length: Int) -> Range<Int> {
+                let low = base + row.prefix(start).utf8.count
+                return low..<(low + row.dropFirst(start).prefix(length).utf8.count)
             }
+            for (start, length, target) in selections {
+                let range = span(start, length)
+                if !range.isEmpty { links.append(Book.Link(target: target, range: range)) }
+            }
+            var exampleBytes = 0
+            for (start, length, code) in pendingFonts {
+                let range = span(start, length)
+                if range.isEmpty { continue }
+                fonts.append(Book.FontSpan(code: code, range: range))
+                if code == "E" { exampleBytes += range.count }
+            }
+            pendingFonts.removeAll()
+
+            // Keep the entire paragraph on a grid when any row needs columns.
+            let body = row.drop(while: { $0 == " " })
+            if row.unicodeScalars.contains(where: { (0x2500...0x257F).contains($0.value) })
+                || row.contains("\t") || (exampleBytes > 0 && exampleBytes >= body.utf8.count * 3 / 4)
+                || (!body.hasPrefix("•") && body.contains("   ")) {
+                fixed = true
+            }
+            if line.first != " " || body.hasPrefix("•") || body.isEmpty { prose = false }
             selections.removeAll()
             text += row
         }

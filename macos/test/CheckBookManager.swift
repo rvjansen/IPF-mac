@@ -33,6 +33,44 @@ import Foundation
                 precondition(notices.flatMap(\.links).contains { $0.target == 5 })
                 precondition(empty == ["Part 3. Appendixes"])
             }
+            if url.lastPathComponent.uppercased() == "ELBPRX04.BOO" {
+                let pages = try book.topics.flatMap { try book.blocks($0) }.map(\.text)
+                let rows = pages.joined(separator: "\n").split(separator: "\n")
+                let system = rows.firstIndex { $0.contains("─system─(─'─┬─PROLOG") }!
+                precondition(rows[system].hasPrefix("   ►►──") && rows[system].hasSuffix("─►"))
+                precondition(rows[system+2].hasPrefix("   ►──") && rows[system+2].hasSuffix("─►◄"))
+                for (main, branch) in [("IMMCMD─name", "OFF"), ("LOAD─name", "EXECUTE")] {
+                    let i = rows.firstIndex { $0.contains(main) && $0.hasSuffix("┤") }!
+                    let top = Array(rows[i])
+                    let bottom = Array(rows[i+1])
+                    precondition(bottom.contains("│") && rows[i+1].contains(branch))
+                    precondition(bottom.count == top.count && bottom.last == "│")
+                    precondition(top.indices.filter { top[$0] == "┬" } ==
+                                 bottom.indices.filter { bottom[$0] == "└" || bottom[$0] == "┘" })
+                }
+                let example = rows.first { $0.contains("term_get(pragma,trailgained,2048)") && $0.last == "│" }!
+                precondition(example.count == 79)
+                let dp = book.topics.first { $0.title.hasPrefix("DP--cause a break") }!
+                let dpBlocks = try book.blocks(dp)
+                precondition(dpBlocks.first?.reflow == true)
+                let intro = dpBlocks.first { $0.text.contains("In the following VM") }!
+                precondition(!intro.fixed && intro.reflow)
+                let styles = intro.fonts.map {
+                    String($0.code) + "=" + String(decoding: Array(intro.text.utf8)[$0.range], as: UTF8.self)
+                }
+                precondition(styles == ["2=VM", "E=DP", "X=loop"])
+                precondition(dpBlocks.contains { $0.fixed && $0.text.contains("loop()") })
+                precondition(dpBlocks.contains { $0.fixed && $0.text.contains("──DP─") })
+                precondition(dpBlocks.contains { !$0.fixed && $0.fonts.first?.code == "K" && $0.text.contains("Syntax") })
+                let dpRows = dpBlocks.flatMap { $0.text.split(separator: "\n") }
+                let frame = dpRows.first { $0.contains("┌─") }!
+                let traces = dpRows.filter { $0.contains("loop()") }
+                precondition(traces.count == 2)
+                for trace in traces {
+                    precondition(trace.hasPrefix("   │ 1     -->   loop()"))
+                    precondition(trace.last == "│" && trace.count == frame.count)
+                }
+            }
             if let count = expected[url.deletingPathExtension().lastPathComponent.uppercased()] {
                 precondition(book.topics.count == count && links > 0)
                 precondition(book.topics.first?.title == "Title Page")
