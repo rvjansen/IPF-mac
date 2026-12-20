@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 import UniformTypeIdentifiers
 
 private extension View {
@@ -52,6 +53,8 @@ final class Session: ObservableObject {
         }
     }
 
+    var pdf: PDFDocument?
+    var bookmarks = [Int: String]()
     @Published var book: Book?
     @Published var selection: Int?
     @Published var query = ""
@@ -77,6 +80,10 @@ struct Library: View {
         do {
             let newBook = try Book(url: url)
             _ = try newBook.text(newBook.topics[0])
+            let pdf = newBook.isPDF ? PDFDocument(url: url) : nil
+            if newBook.isPDF && pdf?.pageCount != newBook.topics.count { throw Book.Failure.unsupportedPDF }
+            session.pdf = pdf
+            session.bookmarks = pdf?.pageLabels() ?? [:]
             session.chapters = Chapters(levels: newBook.topics.map(\.level))
             session.collapsed = session.chapters.branches
             session.history = []
@@ -105,7 +112,7 @@ struct Library: View {
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(topic.title).lineLimit(2).fontWeight(branch ? .semibold : .regular)
+                Text(session.bookmarks[i].map { "\(i+1) · \($0)" } ?? topic.title).lineLimit(2).fontWeight(branch ? .semibold : .regular)
                 if !session.query.isEmpty, let excerpt = session.excerpts[i], !excerpt.isEmpty {
                     Text(verbatim: excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -142,7 +149,7 @@ struct Library: View {
 
     private func open() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "inf") ?? .data]
+        panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "inf") ?? .data]
         panel.allowedContentTypes.append(UTType(filenameExtension: "boo") ?? .data)
         if panel.runModal() == .OK, let url = panel.url { load(url) }
     }
@@ -220,15 +227,23 @@ struct Library: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 275, max: 420)
         } detail: {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
-                Page(book: book, index: i, size: session.size, mono: session.monospaced, query: session.query)
-                    .environment(\.openURL, OpenURLAction { url in
-                        guard url.scheme == "inf-topic", let dest = Int(url.lastPathComponent),
-                              book.topics.indices.contains(dest) else { return .discarded }
-                        if i != dest { session.history.append(i) }
-                        session.navigate(to: dest)
-                        return .handled
-                    })
-                    .id(i)
+                if let pdf = session.pdf {
+                    PDFPageView(document: pdf, index: i, size: session.size, query: session.query) { target in
+                        guard session.pdf === pdf, let old = session.selection, old != target else { return }
+                        session.history.append(old)
+                        session.navigate(to: target)
+                    }.id(ObjectIdentifier(pdf))
+                } else {
+                    Page(book: book, index: i, size: session.size, mono: session.monospaced, query: session.query)
+                        .environment(\.openURL, OpenURLAction { url in
+                            guard url.scheme == "inf-topic", let dest = Int(url.lastPathComponent),
+                                  book.topics.indices.contains(dest) else { return .discarded }
+                            if i != dest { session.history.append(i) }
+                            session.navigate(to: dest)
+                            return .handled
+                        })
+                        .id(i)
+                }
             } else {
                 Button("Open a book…", action: open)
             }
@@ -251,7 +266,7 @@ struct Library: View {
             }
             .help("Export editable IPF and bitmaps")
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(session.book?.isBookManager != false || session.exporting)
+            .disabled(session.book?.isBookManager != false || session.pdf != nil || session.exporting)
             Button(action: open) { Label("Open Book", systemImage: "folder") }
                 .keyboardShortcut("o")
             Button { session.navigate(to: (session.selection ?? 0) - 1) } label: {
@@ -261,6 +276,7 @@ struct Library: View {
                 Label("Next Topic", systemImage: "chevron.right")
             }.disabled((session.selection ?? -1) + 1 >= (session.book?.topics.count ?? 0)).keyboardShortcut("]")
             Toggle(isOn: $session.monospaced) { Label("Monospaced Text", systemImage: "textformat.abc") }
+                .disabled(session.pdf != nil)
                 .help("Use a fixed-width font for the entire topic")
             Button { session.size -= 1 } label: { Label("Smaller", systemImage: "textformat.size.smaller") }
                 .disabled(session.size <= 11).keyboardShortcut("-")

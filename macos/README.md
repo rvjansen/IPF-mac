@@ -76,7 +76,7 @@ archive is `build/infviewer.zip`.
 The app opens a four-topic sample book. Click + or − beside a chapter
 to expand or collapse its subtopics. Expand all and Collapse all apply
 to the whole book. Search includes headings and text inside folded chapters.
-Clearing the filter reveals the selected topic. Press Command-O to select an INF, HLP or BookManager file. Use Command-[ and Command-] to
+Clearing the filter reveals the selected topic. Press Command-O to select an INF, HLP, BookManager or supported PDF file. Use Command-[ and Command-] to
 move between topics. Tables, examples and diagrams marked as monospaced
 use a fixed-width font automatically and scroll horizontally. The toolbar
 font toggle extends fixed-width text to the whole topic.
@@ -85,6 +85,11 @@ Press Command-F to search across the book. Search results include a short
 excerpt, and the reader highlights matches. Press Return to select the
 first result. Click an underlined cross-reference or footnote to follow it.
 Use the curved back arrow or Command-Left to return.
+
+For [experimental PDF support](../README.md#try-the-experimental-pdf-reader),
+choose a page in the sidebar and use the size buttons to zoom. A bookmark
+label appears beside the page number when available. Export IPF and
+Monospaced Text are disabled for PDFs.
 
 The viewer displays raw and LZW-compressed OS/2 core bitmaps at 1, 4, 8
 and 24 bits per pixel. Wide images scroll horizontally. Image-map hotspots,

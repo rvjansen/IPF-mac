@@ -1,6 +1,6 @@
 # Included from the repository root. No Swift compiler is needed here.
 BUILD ?= macos/build
-MODULES = inf_reader boo_reader inf_layout boo_layout bitmap inf2ipf
+MODULES = inf_reader boo_reader inf_layout boo_layout pdf_reader bitmap inf2ipf
 PACKAGES = $(addprefix $(BUILD)/lib,$(addsuffix .a,$(MODULES)))
 $(BUILD)/libboo_layout.a: EXTRA_MODULES = "$(abspath $(CREXX_BIN))/classlib.rxbin"
 $(BUILD)/libboo_layout.a: $(CREXX_BIN)/classlib.rxbin
@@ -37,5 +37,6 @@ $(BUILD)/engine-test: crexx/check.c $(BUILD)/libinf.a
 
 .PHONY: engine-check
 engine-check: engine $(BUILD)/engine-test
-	$(BUILD)/engine-test
+	python3 crexx/pdf_fixture.py $(BUILD)
+	$(BUILD)/engine-test $(BUILD)/pages.pdf $(BUILD)/cycle.pdf $(BUILD)/encrypted.pdf
 	python3 crexx/test_export.py $(BUILD)/bin

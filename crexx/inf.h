@@ -34,6 +34,7 @@ typedef struct {
     const int *automatic;
 } inf_page;
 const char *inf_title(const inf_book *);
+int inf_is_pdf(const inf_book *);
 int inf_is_boo(const inf_book *);
 const inf_page *inf_get_page(const inf_book *, size_t index);
 /* Release bitmap bytes and search records ("index excerpt\n") with free. */

@@ -6,6 +6,7 @@ final class Book {
     let handle: OpaquePointer
     let topics: [Topic]
     let title: String
+    var isPDF: Bool { inf_is_pdf(handle) != 0 }
     var isBookManager: Bool { inf_is_boo(handle) != 0 }
     var codePage: Int { Int(inf_code_page(handle)) }
 
@@ -17,9 +18,10 @@ final class Book {
     }
 
     enum Failure: LocalizedError {
-        case malformed, tooLarge, export
+        case malformed, tooLarge, export, unsupportedPDF
         var errorDescription: String? {
             switch self {
+            case .unsupportedPDF: return "This PDF could not be opened. The experimental reader supports unencrypted PDFs with classic cross-reference tables."
             case .malformed: return "This file is incomplete or uses an unsupported book format."
             case .tooLarge: return "This book or topic exceeds the viewer's size limit."
             case .export: return "Could not create the project. Choose a new folder in a writable location."
@@ -30,7 +32,8 @@ final class Book {
     init(url: URL) throws {
         var status: Int32 = 0
         guard let book = inf_open(url.path, &status) else {
-            throw status == INF_LIMIT ? Failure.tooLarge : Failure.malformed
+            if status == INF_LIMIT { throw Failure.tooLarge }
+            throw url.pathExtension.lowercased() == "pdf" ? Failure.unsupportedPDF : Failure.malformed
         }
         handle = book
         let label = String(cString: inf_title(book))

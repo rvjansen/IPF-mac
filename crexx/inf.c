@@ -9,6 +9,7 @@
 #endif
 #include "project.h"
 #include <stdarg.h>
+#include <zlib.h>
 
 #include "inf.h"
 #include <stdlib.h>
@@ -28,11 +29,11 @@ static void init_decimal(void) { CALL_PLUGIN_INITIALIZER(CREXX_STATIC_DECIMAL_PL
 extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_boo_reader, rxforge_pkg_inf2ipf, rxforge_pkg_library;
 
 extern const rxvm_forge_package_v1 rxforge_pkg_inf_layout, rxforge_pkg_boo_layout,
-    rxforge_pkg_classlib, rxforge_pkg_bitmap;
+    rxforge_pkg_classlib, rxforge_pkg_bitmap, rxforge_pkg_pdf_reader;
 
 struct inf_book {
     char *path, *layout, *title;
-    int boo;
+    int boo, pdf;
     size_t total;
     inf_page *pages;
     FILE *source;
@@ -419,7 +420,7 @@ static int parse_layout(inf_book *b) {
         } else return INF_INVALID;
         s = end;
     }
-    if (!b->title || !b->total || (!b->boo && b->total != (size_t)b->records[0])) return INF_INVALID;
+    if (!b->title || !b->total || (!b->boo && !b->pdf && b->total != (size_t)b->records[0])) return INF_INVALID;
     for (size_t i=0; i<b->total; i++) {
         page = &b->pages[i];
         size_t len = 1;
@@ -441,6 +442,58 @@ static int parse_layout(inf_book *b) {
     return INF_OK;
 }
 
+/* PDF structure and text operators live in pdf_reader. The host supplies
+   bounded random access and zlib, never the image streams or font files. */
+static int pdf_stream(FILE *file, fields *a, size_t offset, size_t size, int flate) {
+    if (!size || size > 8*1024*1024 || fseek(file,(long)offset,SEEK_SET)) return INF_LIMIT;
+    unsigned char *data = malloc(size);
+    if (!data) return INF_LIMIT;
+    if (fread(data,1,size,file) != size) { free(data); return INF_INVALID; }
+    if (flate) {
+        uLongf len = 8*1024*1024;
+        unsigned char *out = malloc(len);
+        if (!out) { free(data); return INF_LIMIT; }
+        int z = uncompress(out,&len,data,size);
+        free(data);
+        if (z != Z_OK) { free(out); return z==Z_BUF_ERROR ? INF_LIMIT : INF_INVALID; }
+        data = out;
+        size = len;
+    }
+    const char *digits = "0123456789ABCDEF";
+    char *hex = malloc(2*size+1);
+    if (!hex) { free(data); return INF_LIMIT; }
+    for (size_t i=0; i<size; i++) {
+        hex[2*i] = digits[data[i]>>4];
+        hex[2*i+1] = digits[data[i]&15];
+    }
+    hex[2*size] = 0;
+    free(data);
+    push(a,hex);
+    return a->error;
+}
+
+static int pdf_fields(inf_book *b, fields *a) {
+    char *path[] = {b->path,NULL};
+    inf_book index = {0};
+    int rc = run_module(&index,&rxforge_pkg_pdf_reader,1,path);
+    if (!rc && !index.text) rc = INF_INVALID;
+    field(a,"text");
+    for (char *p=index.text; !rc && *p;) {
+        char *end = strchr(p,'\n');
+        if (!end) { rc=INF_INVALID; break; }
+        *end = 0;
+        size_t offset, size;
+        int flate;
+        if (!strcmp(p,"P")) field(a,"P");
+        else if (sscanf(p,"S %zu %zu %d",&offset,&size,&flate)==3)
+            rc = pdf_stream(b->source,a,offset,size,flate);
+        else rc = INF_INVALID;
+        p = end+1;
+    }
+    free(index.text);
+    return rc;
+}
+
 inf_book *inf_open(const char *path, int *status) {
     inf_book *b = calloc(1,sizeof(*b));
     fields a = {0};
@@ -451,7 +504,11 @@ inf_book *inf_open(const char *path, int *status) {
     if (!b->source) { rc=INF_INVALID; goto done; }
     const char *suffix = strrchr(path,'.');
     b->boo = suffix && !strcasecmp(suffix,".boo");
-    if (b->boo) {
+    b->pdf = suffix && !strcasecmp(suffix,".pdf");
+    if (b->pdf) {
+        if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
+        rc = pdf_fields(b,&a);
+    } else if (b->boo) {
         b->page = 500;
         if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
         char *data = boo_read(path,&rc);
@@ -470,9 +527,20 @@ inf_book *inf_open(const char *path, int *status) {
         if (!rc) rc = layout_fields(b,&a);
     }
     if (!rc) rc = a.error;
-    if (!rc) rc = run_module(&layout,b->boo ? &rxforge_pkg_boo_layout : &rxforge_pkg_inf_layout,a.n,a.v);
+    const rxvm_forge_package_v1 *renderer = &rxforge_pkg_inf_layout;
+    if (b->boo) renderer = &rxforge_pkg_boo_layout;
+    if (b->pdf) renderer = &rxforge_pkg_pdf_reader;
+    if (!rc) rc = run_module(&layout,renderer,a.n,a.v);
     b->layout = layout.text;
     if (!rc) rc = parse_layout(b);
+    if (!rc && b->pdf) {
+        char *base = strrchr(b->path,'/');
+        b->title = base ? base+1 : b->path;
+#ifdef _WIN32
+        base = strrchr(b->title,92);
+        if (base) b->title = base+1;
+#endif
+    }
 done:
     clear_fields(&a);
     if (!rc && (!b || !b->total)) rc = INF_INVALID;
@@ -502,6 +570,7 @@ void inf_close(inf_book *b) {
 }
 
 const char *inf_title(const inf_book *b) { return b->title; }
+int inf_is_pdf(const inf_book *b) { return b->pdf; }
 int inf_is_boo(const inf_book *b) { return b->boo; }
 size_t inf_topic_count(const inf_book *b) { return b->total; }
 int inf_code_page(const inf_book *b) { return b->page; }
@@ -546,7 +615,7 @@ char *inf_search(const inf_book *b, const char *query) {
 
 unsigned char *inf_bitmap(const inf_book *b,uint32_t offset,size_t *length) {
     *length = 0;
-    if (!b || b->boo) return NULL;
+    if (!b || b->boo || b->pdf) return NULL;
     char value[16];
     snprintf(value,sizeof value,"%u",offset);
     char *args[] = { b->path,value,NULL };

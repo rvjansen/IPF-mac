@@ -13,7 +13,19 @@ static inf_book *open_book(const char *file) {
     return b;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    assert(argc == 4);
+    inf_book *pdf = open_book(argv[1]);
+    assert(inf_is_pdf(pdf) && inf_topic_count(pdf) == 2);
+    assert(!strcmp(inf_get_page(pdf,0)->text,"First (page) café"));
+    assert(!strcmp(inf_get_page(pdf,1)->text,"Second page"));
+    assert(inf_recover(pdf,".") == INF_INVALID);
+    inf_close(pdf);
+    for (int i=2; i<4; i++) {
+        int status;
+        assert(!inf_open(argv[i], &status) && status == INF_INVALID);
+    }
+    puts("Verified PDF page order, FlateDecode, Tj, TJ, escapes and rejection of cycles and encryption.");
     inf_book *b = open_book("crexx/compiler/test/reference/en_US437.inf");
     assert(inf_code_page(b)==437 && !strcmp(inf_title(b),"Café"));
     char *hits = inf_search(b,"cafe");

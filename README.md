@@ -1,7 +1,7 @@
 # infviewer
 
 The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
-and IBM BookManager books, with a SwiftUI interface. Run the following
+and IBM BookManager books, with experimental PDF support. Run the following
 commands from the repository root.
 
 On macOS, run `make` to build the viewer and both command-line tools.
@@ -25,7 +25,7 @@ IPF subset, format limits and comparison tests.
 
 The shared engine provides the readers, layout, search, bitmap decoding
 and IPF export. Build it with a C compiler, Make and a matching cREXX
-CMake build. Put its `bin` on PATH. The bridge looks for internal VM
+CMake build and zlib development files. Put its `bin` on PATH. The bridge looks for internal VM
 headers using the adjacent CMake cache. Override `CREXX_SRC` and
 `CREXX_BIN` if needed. Keep `rxc`, `rxas`, `rxforge`, headers and runtime
 archives from the same build. Use a fresh build directory after switching
@@ -79,6 +79,38 @@ and publishes it only when the project is complete. The VM bridge
 limits each of the input and output text buffers to 64 MiB. Bitmap files
 are separate. See the [recovery notes](macos/README.md) for limitations.
 
+## Try the experimental PDF reader
+
+On macOS, build the viewer and open the included IBM guide.
+
+```sh
+make
+open -a "$PWD/macos/build/infviewer.app" "$PWD"/macos/doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf
+```
+
+[The cREXX reader](crexx/pdf_reader.crexx) follows traditional cross-reference
+tables (including the linearized guide's Prev chain), traverses the page
+tree and interprets text-showing operators in uncompressed or FlateDecode
+content streams. The host provides zlib decompression. Each page appears
+as a topic in the portable API, with extracted UTF-8 text for search.
+Use `inf_is_pdf` to distinguish these pages from INF and BookManager topics.
+
+[PDFKit](macos/viewer/PDFPageView.swift) draws the original pages, handles
+internal link annotations and supplies bookmark labels on macOS. Try
+searching for “Displaying Text and Graphics” in the guide. It has an OCR
+layer. Scans without a text layer are viewable but have no searchable body.
+
+The prototype targets unencrypted PDFs with classic cross-reference tables.
+It does not support cross-reference streams, compressed object containers,
+full font mapping, OCR generation or PDF-to-IPF conversion. Text extraction
+can miss text or lose spacing, especially with custom fonts and complex
+layouts. The reader limits files to 256 MiB and individual page content
+streams to 8 MiB before and after decompression. Images are rendered
+separately by PDFKit.
+
+Run `make engine-check` for the portable parser tests and
+`make -C macos pdf-check` for the IBM manual and PDFKit checks.
+
 ## Read IBM BookManager books
 
 Open a .boo or .BOO file in the viewer.
@@ -128,7 +160,7 @@ in [forge.mk](crexx/forge.mk). On macOS, `make crexx-library` also builds
 `macos/build/libinf.dylib` with the runtime linked in.
 
 Open with `inf_open(path, &status)`, check for NULL and close with
-`inf_close(book)`. BookManager files use the .boo extension. Keep the
+`inf_close(book)`. BookManager and PDF files use the .boo and .pdf extensions. Keep the
 source file unchanged and accessible throughout the handle's lifetime.
 Bitmap decoding and export read from it on demand.
 
@@ -152,7 +184,7 @@ Use the handle from one thread at a time.
 ## Low-level INF records
 
 `inf_records(book, &count)` returns a borrowed array of signed 64-bit
-integers valid until close. BookManager handles have no HSP records.
+integers valid until close. BookManager and PDF handles have no HSP records.
 [inf_layout.crexx](crexx/inf_layout.crexx) assembles the rich pages from
 the events, including word spacing, link spans and literal blocks. It
 decodes CP437 and CP850 text. The native host handles other legacy codecs,

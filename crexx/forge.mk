@@ -9,3 +9,4 @@ RUNTIME += -lws2_32 -lbcrypt -lcrypt32
 else
 RUNTIME += -lm -ldl -pthread
 endif
+RUNTIME += -lz
