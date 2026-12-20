@@ -132,9 +132,7 @@ struct Library: View {
     private func open() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "inf") ?? .data]
-        #if CREXX_VIEWER
         panel.allowedContentTypes.append(UTType(filenameExtension: "boo") ?? .data)
-        #endif
         if panel.runModal() == .OK, let url = panel.url { load(url) }
     }
 

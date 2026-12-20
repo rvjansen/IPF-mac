@@ -1,9 +1,13 @@
 .PHONY: all viewer viewer-check check clean install package doc-pdf crexx-viewer crexx-check
-all viewer viewer-check check clean install package doc-pdf:
+all viewer viewer-check install package: macos/build/libinf.a rxipfc
 	$(MAKE) -C macos $@
-
-crexx-viewer crexx-check: macos/build/libinf.a rxipfc
-	$(MAKE) -C macos $(if $(filter crexx-check,$@),viewer-check,viewer) CREXX_VIEWER=1
+clean doc-pdf:
+	$(MAKE) -C macos $@
+crexx-viewer: viewer
+crexx-check: viewer-check
+check: rxipfc-check
+	$(MAKE) -C macos build/ipfcdump
+	cd macos && sh test/check.sh
 
 include crexx/forge.mk
 macos/build/libinf.a: crexx/inf_reader.crexx crexx/boo_reader.crexx crexx/inf.c crexx/inf.h crexx/forge.mk
@@ -34,17 +38,16 @@ macos/build/bin/rxipfc: crexx/compiler/rxipfc.crexx Makefile
 	cd macos/build/compiler && rxforge --no-stdlib -s -o ../bin/rxipfc rxipfc.rxbin \
 	    "$(abspath $(CREXX_BIN))/library.rxbin" "$(abspath $(CREXX_BIN))/classlib.rxbin"
 
-rxipfc-check: rxipfc crexx-check
+rxipfc-check: crexx-check
 	$(MAKE) -C macos build/compare
 	sh crexx/compiler/test/check.sh
 
 .PHONY: rxipfc-benchmark
 rxipfc-benchmark: rxipfc
-	$(MAKE) -C macos build/bin/ipfc resources
 	python3 crexx/compiler/test/benchmark.py
 
 .PHONY: boo-check
 boo-check: macos/build/libinf.a
 	@test -n "$(BOO_DIR)" || (echo "Set BOO_DIR to a directory of BookManager books"; exit 1)
-	$(MAKE) -C macos CREXX_VIEWER=1 build/boo-check
+	$(MAKE) -C macos build/boo-check
 	macos/build/boo-check "$(BOO_DIR)"

@@ -1,4 +1,4 @@
-"""Warm-cache, end-to-end compiler comparison on macOS. Run from repo root."""
+"""Warm-cache, end-to-end rxipfc benchmark on macOS. Run from repo root."""
 import argparse
 import os
 from pathlib import Path
@@ -9,10 +9,6 @@ import tempfile
 import time
 
 BUILD = Path("macos/build")
-COMPILERS = {
-    "ipfc": [BUILD / "bin/ipfc", "-q", "-i"],
-    "rxipfc": [BUILD / "bin/rxipfc"],
-}
 
 
 def document(topics, repeats=1, unique=False, reverse=False):
@@ -42,26 +38,20 @@ def measure(command):
 def compare(folder, label, source, runs):
     ipf = folder / "book.ipf"
     ipf.write_text(source, encoding="ascii")
-    samples = {name: [] for name in COMPILERS}
+    target = folder / "rxipfc.inf"
+    samples = []
     for iteration in range(runs + 1):
-        output = {}
-        order = list(COMPILERS)
-        if iteration % 2:
-            order.reverse()
-        for name in order:
-            target = folder / (name + ".inf")
-            target.unlink(missing_ok=True)
-            result = measure([*COMPILERS[name], ipf, target])
-            output[name] = target.read_bytes()
-            if iteration:
-                samples[name].append(result)
-        if not output["ipfc"] or output["ipfc"] != output["rxipfc"]:
+        target.unlink(missing_ok=True)
+        result = measure([BUILD / "bin/rxipfc", ipf, target])
+        output = target.read_bytes()
+        if not iteration:
+            expected = output
+        elif not output or output != expected:
             raise ValueError(f"{label} produced different files")
-    medians = [list(map(statistics.median, zip(*rows))) for rows in samples.values()]
-    ratio = medians[1][0] / medians[0][0]
-    print(f"{label:23} {len(source):7} " +
-          " ".join(f"{wall:8.2f} {cpu:8.2f} {rss:6.1f}" for wall, cpu, rss in medians) +
-          f" {ratio:6.1f}x", flush=True)
+        else:
+            samples.append(result)
+    wall, cpu, rss = map(statistics.median, zip(*samples))
+    print(f"{label:23} {len(source):7} {wall:8.2f} {cpu:8.2f} {rss:6.1f}", flush=True)
 
 
 def main():
@@ -70,8 +60,8 @@ def main():
     args = parser.parse_args()
     if sys.platform != "darwin" or args.runs < 1:
         parser.error("Use macOS and a positive run count (RSS units are platform-specific)")
-    print(f"Median of {args.runs} runs after one warm-up per compiler. Times in ms, RSS in MiB.")
-    print("Workload                  bytes    ipfc: wall/CPU/RSS    rxipfc: wall/CPU/RSS   ratio")
+    print(f"Median of {args.runs} runs after one warm-up. Times in ms, RSS in MiB.")
+    print("Workload                  bytes    rxipfc: wall/CPU/RSS")
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         folder = Path(tmp)
         compare(folder, "hello", Path(__file__).with_name("hello.ipf").read_text(), args.runs)

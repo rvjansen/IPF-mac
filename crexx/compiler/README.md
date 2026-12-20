@@ -107,10 +107,10 @@ the cost of the AVL nodes and auxiliary arrays.
 ## Regression tests
 
 `make rxipfc-check` requires the [viewer build dependencies](../../README.md)
-and the original compiler. The [test script](test/check.sh) performs exact
+and uses [reference books](test/reference) produced by the original ipfc
+at commit `8e2959c`. The [test script](test/check.sh) performs exact
 binary comparisons on the small fixtures and two HLP examples. It checks
-all ten original positive books and the viewer sample using the Swift and
-crexx readers. For books with different internal layouts, strict comparisons
+all ten original positive books and the viewer sample using the cREXX reader. For books with different internal layouts, strict comparisons
 check topic metadata, resource maps, text blocks, fixed-width status,
 automatic links, link spans and decoded bitmap bytes. Additional tests
 cover rebuilding an exported project, multiple cells, three output profiles
@@ -128,9 +128,8 @@ earlier plain-text optimization pass.
 
 Run `make rxipfc-benchmark` from the repository root on macOS with Python 3.
 The [benchmark](test/benchmark.py) times a fresh process for each compilation,
-including startup, file I/O and exit. It alternates compiler order, discards
-one warm-up per compiler per input and reports medians of seven runs. It
-compares every output byte for byte outside the timed interval. For a longer
+including startup, file I/O and exit. It discards one warm-up per input and reports medians of seven runs.
+It checks each output against the warm-up outside the timed interval. For a longer
 run after building, use `python3 crexx/compiler/test/benchmark.py --runs 15`.
 
 The following measurements are from one arm64 Mac running macOS 27.2.1.

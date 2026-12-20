@@ -1,9 +1,8 @@
 # infviewer
 
-The [macOS project](macos/README.md) contains the original Swift viewer,
-C++ IPF compiler, C dump utility, tests and licences. Run its documented
-commands from `macos/`. The root Makefile also forwards the standard build
-and test targets.
+The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
+and IBM BookManager books, with a SwiftUI interface. Run the following
+commands from the repository root.
 
 ## Compile a book in pure crexx
 
@@ -15,11 +14,11 @@ make rxipfc
 macos/build/bin/rxipfc crexx/compiler/test/hello.ipf macos/build/hello.inf
 ```
 
-The compiler builds independently of the C++ compiler and the viewer.
+The compiler builds independently of the viewer.
 See the [compiler notes](crexx/compiler/README.md) for the supported
 IPF subset, format limits and comparison tests.
 
-## Try the crexx reader on macOS
+## Build the viewer on macOS
 
 Use Xcode and a matching crexx CMake build with its `bin` on PATH.
 The bridge uses internal VM headers. The build looks up the source tree
@@ -33,21 +32,15 @@ make crexx-check
 open macos/build/infviewer-crexx.app
 ```
 
-Use `make crexx-viewer` for just the app. The app links the forged
-reader and runtime statically. It needs no separate interpreter or helper. The app uses the same SwiftUI source
-and bundle identifier as the original. Quit the original before testing.
-`make viewer-check` builds and tests the original `macos/build/infviewer.app`
-without requiring crexx. The experimental app uses rxipfc to build its
-sample. The original app uses the C++ compiler. Run `make rxipfc-check`
-to compare compiled books with the reference implementation.
-
-The crexx check also compares the Swift and crexx readers on the same books,
-including dictionary strings, headings, cell membership, text, fixed-width
-formatting, link ranges, automatic links and image offsets.
+Use `make viewer` for the standalone app and `make viewer-check` for the
+reader tests. The aliases `make crexx-viewer` and `make crexx-check` are
+also available. The app links the reader and runtime statically and uses
+rxipfc to build its sample. Run `make check` for compiler comparisons,
+reader tests, bitmap extraction and export round trips.
 
 ## Read IBM BookManager books
 
-Open a .boo or .BOO file in the crexx app. The original viewer remains INF-only.
+Open a .boo or .BOO file in the viewer.
 [boo_reader.crexx](crexx/boo_reader.crexx) decodes BookManager 1.2 books with
 single-byte CP500 dictionaries. It reads the directory, chained topic index,
 prefix-compressed dictionary and logical records. The native bridge returns

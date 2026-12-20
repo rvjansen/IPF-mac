@@ -24,17 +24,13 @@ import Foundation
                     print(automatic)
                 }
             }
-            #if CREXX_VIEWER
             let b = book.bytes
             let expected = try [b.word(8), b.offset(18), b.word(62), b.offset(64),
                                 b.word(72), b.offset(74), b.offset(83)]
             let actual = book.fields
             precondition(actual == expected)
-            #endif
             let pages = try book.topics.map { try book.text($0) }
-            #if CREXX_VIEWER
             try checkNativeAPI(url, book, pages)
-            #endif
             count += pages.count
             var images = Set<Int>()
             var destinations = [Int]()
@@ -103,7 +99,6 @@ import Foundation
     }
 }
 
-#if CREXX_VIEWER
 private func checkNativeAPI(_ url: URL, _ book: Book, _ pages: [String]) throws {
     var status: Int32 = 0
     guard let handle = inf_open(url.path, &status) else { throw Book.Failure.malformed }
@@ -121,4 +116,3 @@ private func checkNativeAPI(_ url: URL, _ book: Book, _ pages: [String]) throws 
     precondition(inf_topic_title(handle, pages.count) == nil)
     precondition(inf_topic_text(handle, pages.count) == nil)
 }
-#endif

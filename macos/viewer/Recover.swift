@@ -5,7 +5,6 @@ extension Book {
         switch codePage {
         case 850: return "en_US"
         case 437: return "en_US437"
-        case 932: return "ja_JA"
         default: return "enUSUTF8"
         }
     }
@@ -136,9 +135,9 @@ extension Book {
         try source.write(to: staging.appendingPathComponent("book.ipf"), atomically: true, encoding: .utf8)
         let report = """
         UTF-8 IPF reconstruction from code page \(codePage), \(topics.count) topics.
-        Run this command in this folder with ipfc for macOS.
+        Run this command in this folder with rxipfc.
 
-        ipfc -i -l \(profile) book.ipf
+        rxipfc -i -l \(profile) book.ipf book.inf
 
         Comments, macros, includes and original asset names cannot be recovered.
         Tables use fixed-width text. Presentation and external actions are omitted.

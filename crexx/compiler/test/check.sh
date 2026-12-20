@@ -2,22 +2,17 @@
 set -eu
 build=macos/build
 work=$build/compiler/test
-mkdir -p "$work/reference"
-# Bound reference runs, including the regression for :isyn lexer progress.
-reference() {
-    python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:], check=True, timeout=15)' "$build/bin/ipfc" -q "$@"
-}
+mkdir -p "$work"
+reference=crexx/compiler/test/reference
 set --
 for source in crexx/compiler/test/*.ipf macos/test/pos/pos1.ipf macos/test/pos/pos2.ipf macos/test/pos/pos9.ipf macos/test/pos/pos10.ipf
 do
     name=$(basename "$source" .ipf).inf
-    reference -i "$source" "$work/reference/$name"
     "$build/bin/rxipfc" "$source" "$work/$name"
-    cmp "$work/reference/$name" "$work/$name"
-    echo "$name matches ipfc byte for byte"
+    cmp "$reference/$name" "$work/$name"
+    echo "$name matches reference byte for byte"
     set -- "$@" "$work/$name"
 done
-"$build/reference-read" "$@"
 "$build/crexx-read" "$@"
 
 # A parse error must leave an existing destination intact.
@@ -43,9 +38,8 @@ reject ':userdoc.' ':h1.Table' ":table cols='0'." ':etable.' ':euserdoc.'
 
 for source in crexx/compiler/test/links.ipf crexx/compiler/test/synonyms.ipf; do
     name=$(basename "$source" .ipf).hlp
-    reference "$source" "$work/reference/$name"
     "$build/bin/rxipfc" "$source" "$work/$name"
-    cmp "$work/reference/$name" "$work/$name"
+    cmp "$reference/$name" "$work/$name"
 done
 
 # Compare the actual rendered blocks and decompressed pixels when valid
@@ -55,12 +49,10 @@ for i in 3 4 5 6 7 8; do
     set --
     if test "$i" = 5; then set -- --cp850; fi
     "$build/bin/rxipfc" "macos/test/pos/pos$i.ipf" "$work/pos$i.inf" "$@"
-    "$build/compare" "$build/books/pos$i.inf" "$work/pos$i.inf"
+    "$build/compare" "$reference/pos$i.inf" "$work/pos$i.inf"
 done
-(cd macos && build/bin/ipfc -q -i viewer/Sample.ipf build/compiler/test/reference/Sample.inf)
 sample="$build/infviewer-crexx.app/Contents/Resources/Sample.inf"
-"$build/compare" "$work/reference/Sample.inf" "$sample"
-"$build/reference-read" "$work"/pos*.inf "$sample"
+"$build/compare" "$reference/Sample.inf" "$sample"
 "$build/crexx-read" "$work"/pos*.inf "$sample"
 
 # Recovered projects should be compilable without relying on the original art.
@@ -75,16 +67,14 @@ awk 'BEGIN {
     for (i=1;i<=600;i++) print ":p.Shared word" i
     print ":h1 res=2.Small\n:p.Shared word1\n:euserdoc."
 }' > "$work/large.ipf"
-reference -i "$work/large.ipf" "$work/reference/large.inf"
 "$build/bin/rxipfc" "$work/large.ipf" "$work/large.inf"
-"$build/compare" "$work/reference/large.inf" "$work/large.inf"
+"$build/compare" "$reference/large.inf" "$work/large.inf"
 "$build/crexx-read" "$work/large.inf"
 
 for profile in enUSUTF8 en_US437 en_US; do
     source=crexx/compiler/test/profiles/legacy.ipf
     if test "$profile" = enUSUTF8; then source=crexx/compiler/test/profiles/unicode.ipf; fi
-    reference -i -l "$profile" "$source" "$work/reference/$profile.inf"
     "$build/bin/rxipfc" -q -i -l "$profile" "$source" "$work/$profile.inf"
-    "$build/compare" "$work/reference/$profile.inf" "$work/$profile.inf"
+    "$build/compare" "$reference/$profile.inf" "$work/$profile.inf"
     "$build/crexx-read" "$work/$profile.inf"
 done

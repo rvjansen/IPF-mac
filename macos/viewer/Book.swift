@@ -9,11 +9,7 @@ struct Book {
     }
 
     var isBookManager: Bool {
-        #if CREXX_VIEWER
         return booPages != nil
-        #else
-        return false
-        #endif
     }
 
     let title: String
@@ -22,7 +18,6 @@ struct Book {
     let sourceEncoding: String.Encoding
     let bytes: Bytes
     let words: [String]
-    private let cellTable: Int
     private let cellCount: Int
 
     enum Failure: LocalizedError {
@@ -51,17 +46,14 @@ struct Book {
         }
     }
 
-    #if CREXX_VIEWER
     private let booPages: [[Block]]?
     let fields: [Int]
     private let decodedCells: [[Event]]
-    #endif
 
     init(url: URL) throws {
         let b = Bytes(data: try Data(contentsOf: url, options: .mappedIfSafe))
         bytes = b
         guard b.data.count >= 155 else { throw Failure.malformed }
-        #if CREXX_VIEWER
         if url.pathExtension.lowercased() == "boo" {
             guard b.data.count <= 256 * 1024 * 1024 else { throw Failure.tooLarge }
             let book = try BookManager(url)
@@ -73,7 +65,6 @@ struct Book {
             words = []
             fields = []
             decodedCells = []
-            cellTable = 0
             cellCount = 0
             return
         }
@@ -85,15 +76,7 @@ struct Book {
         else { throw Failure.malformed }
         let topicCount = records.topicCount
         cellCount = fields[2]
-        cellTable = fields[3]
         let wordCount = fields[4], nls = fields[6]
-        #else
-        let topicCount = try b.word(8), table = try b.offset(18)
-        guard b.data.prefix(3) == Data("HSP".utf8), topicCount > 0 else { throw Failure.malformed }
-        cellCount = try b.word(62)
-        cellTable = try b.offset(64)
-        let wordCount = try b.word(72), dictionaryOffset = try b.offset(74), nls = try b.offset(83)
-        #endif
         let page = try nls == 0 ? 850 : b.word(nls + 8)
         var encoding = String.Encoding.utf8
         if page != 0 && page != 65001 {
@@ -111,7 +94,6 @@ struct Book {
         let name = try decode(107, 155)
         title = name.isEmpty ? url.lastPathComponent : name
         var dictionary = [String]()
-        #if CREXX_VIEWER
         for _ in 0..<wordCount {
             let start = try records.next()
             dictionary.append(try decode(start, records.next()))
@@ -132,36 +114,6 @@ struct Book {
             try Self.readCell(records, words: wordCount, topics: topicCount)
         }
         try records.finish()
-        #else
-        var p = dictionaryOffset
-        for _ in 0..<wordCount {
-            let length = try b.byte(p)
-            dictionary.append(try decode(p + 1, p + length))
-            p += length
-        }
-        words = dictionary
-
-        var list = [Topic]()
-        for i in 0..<topicCount {
-            let start = try b.offset(table + i * 4)
-            let end = try start + b.byte(start)
-            let flags = try b.byte(start + 1)
-            let count = try b.byte(start + 2)
-            var cursor = start + 3
-            if flags & 32 != 0 {
-                let ext = try b.word(cursor)
-                cursor += 2
-                // Optional origin, size, style, group and controls.
-                for (mask, size) in [(1,5),(2,5),(8,2),(1024,2),(64,2)] where ext & mask != 0 {
-                    cursor += size
-                }
-            }
-            let heading = try decode(cursor + count * 2, end)
-            let cells = try (0..<count).map { try b.word(cursor + $0 * 2) }
-            list.append(Topic(title: heading.isEmpty ? "Topic \(i+1)" : heading,
-                              hidden: flags & 64 != 0, level: flags & 15, cells: cells))
-        }
-        #endif
         topics = list
     }
 
@@ -210,12 +162,10 @@ struct Book {
     }
 
     func blocks(_ topic: Topic, onAutoLink: (Int) -> Void = { _ in }) throws -> [Block] {
-        #if CREXX_VIEWER
         if let pages = booPages {
             guard let index = topic.cells.first, pages.indices.contains(index) else { throw Failure.malformed }
             return pages[index]
         }
-        #endif
         var blocks = [Block]()
         var fixed = false
         var result = ""
@@ -264,7 +214,6 @@ struct Book {
             // Each cell has its own dictionary and starts with automatic spacing.
             spacing = true
             guard index < cellCount else { throw Failure.malformed }
-            #if CREXX_VIEWER
             for event in decodedCells[index] {
                 budget -= 1
                 guard budget > 0 else { throw Failure.tooLarge }
@@ -292,70 +241,6 @@ struct Book {
                     blocks.append(Block(text: "", fixed: false, links: [], image: offset))
                 }
             }
-            #else
-            let cell = try bytes.offset(cellTable + index * 4)
-            let local = try bytes.offset(cell + 1)
-            let count = try bytes.byte(cell + 5)
-            var p = cell + 8
-            let end = try p + bytes.word(cell + 6)
-            guard end <= bytes.data.count else { throw Failure.malformed }
-            while p < end {
-                let token = try bytes.byte(p)
-                p += 1
-                budget -= 1
-                guard budget > 0 else { throw Failure.tooLarge }
-                switch token {
-                case 250, 253:
-                    spacing = true
-                    result += token == 250 ? "\n\n" : "\n"
-                    pendingSpace = false
-                case 251: break
-                case 252: if !fixed { spacing.toggle() }
-                case 254:
-                    result += pendingSpace ? "  " : " "
-                    pendingSpace = false
-                case 255:
-                    let size = try bytes.byte(p)
-                    guard size >= 2, p + size <= end else { throw Failure.malformed }
-                    let kind = try bytes.byte(p+1)
-                    switch kind {
-                    case 5, 7:
-                        closeLink()
-                        if size >= 4 {
-                            let destination = try bytes.word(p+2)
-                            if topics.indices.contains(destination) {
-                                // Automatic panel links have no clickable label or end tag.
-                                if kind == 5, size >= 5, try bytes.byte(p+4) & 0x40 != 0 {
-                                    onAutoLink(destination)
-                                    break
-                                }
-                                target = destination
-                                linkStart = result.utf8.count
-                            }
-                        }
-                    case 8, 24: closeLink()
-                    case 11, 12:
-                        flush()
-                        fixed = try bytes.byte(p+1) == 11
-                    case 14, 15:
-                        if kind == 15 {
-                            guard size >= 8, try bytes.byte(p+2) == 0 else { break }
-                        }
-                        guard size >= 7 else { throw Failure.malformed }
-                        let offset = try bytes.offset(p + (kind == 14 ? 3 : 4))
-                        flush()
-                        blocks.append(Block(text: "", fixed: false, links: [], image: offset))
-                    default: break
-                    }
-                    p += size
-                default:
-                    guard token < count else { throw Failure.malformed }
-                    let id = try bytes.word(local + token * 2)
-                    guard words.indices.contains(id) else { throw Failure.malformed }
-                    appendWord(id)
-                }
-            }
-            #endif
         }
         flush()
         return blocks

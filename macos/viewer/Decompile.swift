@@ -14,7 +14,7 @@ import Foundation
             let book = try Book(url: input)
             try book.recover(to: output)
             print("Recovered \(book.topics.count) topics in \(output.path)/book.ipf")
-            print("From the project directory run ipfc -i -l \(book.profile) book.ipf")
+            print("From the project directory run rxipfc -i -l \(book.profile) book.ipf book.inf")
         } catch {
             fputs("inf2ipf: \(error.localizedDescription)\n", stderr)
             exit(1)

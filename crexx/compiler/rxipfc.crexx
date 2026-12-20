@@ -180,7 +180,8 @@ do ln = 1 to linesrc[0]
   code = 0
   do col = 0 to length(line)-1
     assembler strchar code,line,col
-    if code < 32 then return fail(ln,'Unexpected control character')
+    /* Recovered OS/2 lists use the same byte as our :ul marker. */
+    if code < 32 & code <> 7 then return fail(ln,'Unexpected control character')
     if code > 126 & cp <> '' then do
       if pos(substr(line,col+1,1),cp) = 0 then return fail(ln,'Character outside selected code page')
     end
