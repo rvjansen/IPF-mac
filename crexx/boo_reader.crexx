@@ -53,6 +53,7 @@ end
 /* BookManager display characters and index-field separator. */
 chars[5] = '•'
 chars[17] = d2c(9)
+chars[22] = '▼'
 chars[28] = '┐'
 chars[29] = '┌'
 chars[31] = '└'

@@ -1,0 +1,154 @@
+/* Decoded fields from inf_records. One decimal event list per cell, one
+   descriptor plus heading per topic. Keep offsets in Unicode scalars
+   until the API crosses into native UTF-8 buffers. */
+options levelb
+import rxfnsb
+arg a = .string[]
+nl = d2c(10)
+blank = ' '
+if a[1] == 'find' then do
+  needle = fold(a[2])
+  do item = 3 to a[0] by 2
+    body = a[item+1]
+    found = pos(needle,fold(body))
+    if found > 0 then do
+      start = max(1,found-30)
+      snippet = changestr(nl,substr(body,start,min(105,length(body)-start+1)),' ')
+      if start > 1 then snippet = '…'||snippet
+      say ((item-3)/2)||' '||snippet
+    end
+    else if pos(needle,fold(a[item])) > 0 then say ((item-3)/2)||' '
+  end
+  return 0
+end
+topics = 0
+wc = 0
+topics = word(a[1],1)
+wc = word(a[1],2)
+/* Convert the compiler's DOS profiles before spacing or measuring links.
+   These spans arrive as hex so no invalid UTF-8 crosses the VM boundary.
+   Other encodings use the host's UTF-8 codec. */
+page = word(a[1],3)
+if page == '850' | page == '437' then do
+  map = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´­±‗¾¶§÷¸°¨·¹³²■ '
+  if page == '437' then map = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ '
+  highBytes = ''
+  do byte = 128 to 255
+    highBytes = highBytes||d2c(byte)
+  end
+  idx = 0
+  do idx = 2 to wc+2
+    a[idx] = translate(x2c(a[idx]),map,highBytes)
+  end
+  do idx = wc+4 to wc+2+2*topics by 2
+    a[idx] = translate(x2c(a[idx]),map,highBytes)
+  end
+end
+say 'D'||changestr(nl,a[2],' ')
+links = .int[]
+starts = .int[]
+ends = .int[]
+budget = 64000000
+cellBase = 3+wc+2*topics
+do t = 1 to topics
+  descriptor = a[3+wc+2*(t-1)]
+  title = a[4+wc+2*(t-1)]
+  if title == '' then title = 'Topic '||t
+  say 'T'||word(descriptor,1)||' '||word(descriptor,2)||' '||changestr(nl,title,' ')
+  fixed = 0
+  pending = 0
+  target = -1
+  linkStart = 0
+  text = ''
+  count = 0
+  tokens = 8000000
+  /* A final synthetic flush closes the last block of each topic. */
+  do j = 3 to words(descriptor)+1
+    spacing = 1
+    events = '-12 '
+    if j <= words(descriptor) then events = a[cellBase+word(descriptor,j)]
+    p = 1
+    do while p <= length(events)
+      tokens = tokens-1
+      budget = budget-1
+      if tokens < 0 | budget < 0 then return 2
+      q = pos(' ',events,p)
+      op = 0
+      op = substr(events,p,q-p)
+      p = q+1
+      operand = 0
+      if op = -7 | op = -8 | op = -11 then do
+        q = pos(' ',events,p)
+        operand = substr(events,p,q-p)
+        p = q+1
+      end
+      if op = -6 | op <= -9 then do
+        if target >= 0 & linkStart < length(text) then do
+          count = count+1
+          links[count] = target
+          starts[count] = linkStart
+          ends[count] = length(text)
+        end
+        if op = -6 then target = -1
+      end
+      select
+        when op > 0 then do
+          if pending then do
+            if linkStart = length(text) then linkStart = linkStart+1
+            assembler append text,blank
+          end
+          piece = a[2+op]
+          budget = budget-length(piece)
+          tokens = tokens-length(piece)
+          assembler append text,piece
+          pending = spacing*(1-fixed)
+        end
+        when op = -1 | op = -4 then do
+          spacing = 1
+          pending = 0
+          if op = -1 then text = text||nl
+          assembler append text,nl
+        end
+        when op = -3 then do
+          if fixed = 0 then spacing = 1-spacing
+        end
+        when op = -5 then do
+          if pending then text = text||' '
+          text = text||' '
+          pending = 0
+        end
+        when op = -7 then do
+          target = operand
+          linkStart = length(text)
+        end
+        when op = -8 then say 'A'||operand
+        when op <= -9 then do
+          clean = strip(text,'L',nl)
+          prefix = length(text)-length(clean)
+          clean = strip(clean,'T',nl)
+          if clean \== '' then do
+            say 'B'||fixed||' 0 '||changestr(nl,clean,nl||'>')
+            do link = 1 to count
+              low = max(0,starts[link]-prefix)
+              high = min(length(clean),ends[link]-prefix)
+              if high > low then say 'L'||links[link]||' '||low||' '||(high-low)
+            end
+          end
+          if op = -9 then fixed = 1
+          if op = -10 then fixed = 0
+          if op = -11 then say 'M'||operand
+          pending = 0
+          text = ''
+          count = 0
+          linkStart = 0
+        end
+        otherwise nop
+      end
+    end
+  end
+end
+return 0
+
+fold: procedure = .string
+  arg text = .string
+  return translate(upper(text),'AAAAAACEEEEIIIINOOOOOUUUUYY','ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝŸ')

@@ -1,121 +1,47 @@
 import Foundation
 
-struct Book {
+// Swift owns the lifetime of the shared engine and copies just the requested
+// UTF-8 page into value types suitable for SwiftUI.
+final class Book {
+    let handle: OpaquePointer
+    let topics: [Topic]
+    let title: String
+    var isBookManager: Bool { inf_is_boo(handle) != 0 }
+    var codePage: Int { Int(inf_code_page(handle)) }
+
     struct Topic {
+        let index: Int
         let title: String
         let hidden: Bool
         let level: Int
-        let cells: [Int]
     }
-
-    var isBookManager: Bool {
-        return booPages != nil
-    }
-
-    let title: String
-    let topics: [Topic]
-    let codePage: Int
-    let sourceEncoding: String.Encoding
-    let bytes: Bytes
-    let words: [String]
-    private let cellCount: Int
 
     enum Failure: LocalizedError {
-        case malformed, encoding(Int), tooLarge
+        case malformed, tooLarge, export
         var errorDescription: String? {
             switch self {
             case .malformed: return "This file is incomplete or uses an unsupported book format."
-            case .encoding(let n): return "Code page \(n) is unavailable on this Mac."
             case .tooLarge: return "This book or topic exceeds the viewer's size limit."
+            case .export: return "Could not create the project. Choose a new folder in a writable location."
             }
         }
     }
 
-    // The packed OS/2 records are little-endian and frequently unaligned.
-    struct Bytes {
-        let data: Data
-        func byte(_ p: Int) throws -> Int {
-            guard data.indices.contains(p) else { throw Failure.malformed }
-            return Int(data[p])
-        }
-        func word(_ p: Int) throws -> Int {
-            try byte(p) | (byte(p+1) << 8)
-        }
-        func offset(_ p: Int) throws -> Int {
-            try word(p) | (word(p+2) << 16)
-        }
-    }
-
-    private let booPages: [[Block]]?
-    let fields: [Int]
-    private let decodedCells: [[Event]]
-
     init(url: URL) throws {
-        let b = Bytes(data: try Data(contentsOf: url, options: .mappedIfSafe))
-        bytes = b
-        guard b.data.count >= 155 else { throw Failure.malformed }
-        if url.pathExtension.lowercased() == "boo" {
-            guard b.data.count <= 256 * 1024 * 1024 else { throw Failure.tooLarge }
-            let book = try BookManager(url)
-            title = book.title
-            topics = book.topics
-            booPages = book.pages
-            codePage = 500
-            sourceEncoding = .utf8
-            words = []
-            fields = []
-            decodedCells = []
-            cellCount = 0
-            return
+        var status: Int32 = 0
+        guard let book = inf_open(url.path, &status) else {
+            throw status == INF_LIMIT ? Failure.tooLarge : Failure.malformed
         }
-        booPages = nil
-        let records = try Records(url)
-        let fields = try (0..<7).map { _ in try records.next() }
-        self.fields = fields
-        guard (1...65535).contains(fields[0]), fields[2] <= 65535, fields[4] <= 65535
-        else { throw Failure.malformed }
-        let topicCount = records.topicCount
-        cellCount = fields[2]
-        let wordCount = fields[4], nls = fields[6]
-        let page = try nls == 0 ? 850 : b.word(nls + 8)
-        var encoding = String.Encoding.utf8
-        if page != 0 && page != 65001 {
-            let code = CFStringConvertWindowsCodepageToEncoding(UInt32(page))
-            guard code != kCFStringEncodingInvalidId else { throw Failure.encoding(page) }
-            encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(code))
+        handle = book
+        let label = String(cString: inf_title(book))
+        title = label.isEmpty ? url.deletingPathExtension().lastPathComponent : label
+        topics = (0..<inf_topic_count(book)).map { i in
+            let page = inf_get_page(book, i)!.pointee
+            return Topic(index: i, title: String(cString: page.title), hidden: page.hidden != 0, level: Int(page.level))
         }
-        codePage = page
-        sourceEncoding = encoding
-        func decode(_ start: Int, _ end: Int) throws -> String {
-            guard start <= end, end <= b.data.count else { throw Failure.malformed }
-            let raw = b.data[start..<end].prefix { $0 != 0 }
-            return String(data: raw, encoding: encoding) ?? String(decoding: raw, as: UTF8.self)
-        }
-        let name = try decode(107, 155)
-        title = name.isEmpty ? url.lastPathComponent : name
-        var dictionary = [String]()
-        for _ in 0..<wordCount {
-            let start = try records.next()
-            dictionary.append(try decode(start, records.next()))
-        }
-        words = dictionary
-        var list = [Topic]()
-        for i in 0..<topicCount {
-            let start = try records.next()
-            let heading = try decode(start, records.next())
-            let hidden = try records.next(0...1) == 1
-            let level = try records.next(0...15)
-            let count = try records.next(0...255)
-            let cells = try (0..<count).map { _ in try records.next() }
-            list.append(Topic(title: heading.isEmpty ? "Topic \(i+1)" : heading,
-                              hidden: hidden, level: level, cells: cells))
-        }
-        decodedCells = try (0..<cellCount).map { _ in
-            try Self.readCell(records, words: wordCount, topics: topicCount)
-        }
-        try records.finish()
-        topics = list
     }
+
+    deinit { inf_close(handle) }
 
     struct Link {
         let target: Int
@@ -124,6 +50,7 @@ struct Book {
 
     struct FontSpan {
         let code: Character
+        let traits: Int
         let range: Range<Int>  // UTF-8 byte offsets, like Link
     }
 
@@ -142,108 +69,49 @@ struct Book {
     }
 
     func search(_ query: String) async throws -> [Hit] {
-        var hits = [Hit]()
-        for (i, topic) in topics.enumerated() {
-            try Task.checkCancellation()
-            let body = (try? text(topic)) ?? ""
-            if let match = body.localizedStandardRange(of: query) {
-                let start = body.index(match.lowerBound, offsetBy: -30, limitedBy: body.startIndex) ?? body.startIndex
-                let excerpt = body[start...].prefix(105).replacingOccurrences(of: "\n", with: " ")
-                hits.append(Hit(index: i, excerpt: (start == body.startIndex ? "" : "…") + excerpt))
-            } else if topic.title.localizedStandardContains(query) {
-                hits.append(Hit(index: i, excerpt: ""))
-            }
+        try Task.checkCancellation()
+        guard let result = inf_search(handle, query) else { throw Failure.tooLarge }
+        defer { free(result) }
+        try Task.checkCancellation()
+        return String(cString: result).split(separator: "\n").compactMap { line in
+            guard let sep = line.firstIndex(of: " "), let index = Int(line[..<sep]) else { return nil }
+            return Hit(index: index, excerpt: String(line[line.index(after: sep)...]))
         }
-        return hits
     }
 
     func text(_ topic: Topic) throws -> String {
-        try blocks(topic).map(\.text).joined(separator: "\n")
+        guard let page = inf_get_page(handle, topic.index) else { throw Failure.malformed }
+        return String(cString: page.pointee.text)
     }
 
     func blocks(_ topic: Topic, onAutoLink: (Int) -> Void = { _ in }) throws -> [Block] {
-        if let pages = booPages {
-            guard let index = topic.cells.first, pages.indices.contains(index) else { throw Failure.malformed }
-            return pages[index]
+        guard let page = inf_get_page(handle, topic.index)?.pointee else { throw Failure.malformed }
+        for target in UnsafeBufferPointer(start: page.automatic, count: page.auto_count) {
+            onAutoLink(Int(target))
         }
-        var blocks = [Block]()
-        var fixed = false
-        var result = ""
-        var spacing = true
-        var pendingSpace = false
-        var links = [Link]()
-        var target: Int?
-        var linkStart = 0
-        func closeLink() {
-            if let target, linkStart < result.utf8.count {
-                links.append(Link(target: target, range: linkStart..<result.utf8.count))
-            }
-            target = nil
-        }
-        func flush() {
-            let continuation = target
-            closeLink()
-            let prefix = result.utf8.prefix { $0 == 10 }.count
-            let text = result.trimmingCharacters(in: .newlines)
-            if !text.isEmpty {
-                let adjusted = links.compactMap { link -> Link? in
-                    let low = max(0, link.range.lowerBound - prefix)
-                    let high = min(text.utf8.count, link.range.upperBound - prefix)
-                    return low < high ? Link(target: link.target, range: low..<high) : nil
-                }
-                blocks.append(Block(text: text, fixed: fixed, links: adjusted, image: nil))
-            }
-            links.removeAll()
-            target = continuation
-            linkStart = 0
-            result = ""
-            pendingSpace = false
-        }
-        var budget = 8_000_000
-        func appendWord(_ id: Int) {
-            if pendingSpace {
-                if target != nil && linkStart == result.utf8.count { linkStart += 1 }
-                result += " "
-            }
-            result += words[id]
-            budget -= words[id].utf8.count
-            // Tables and examples encode their own spaces in dictionary words.
-            pendingSpace = spacing && !fixed
-        }
-        for index in topic.cells {
-            // Each cell has its own dictionary and starts with automatic spacing.
-            spacing = true
-            guard index < cellCount else { throw Failure.malformed }
-            for event in decodedCells[index] {
-                budget -= 1
-                guard budget > 0 else { throw Failure.tooLarge }
-                switch event {
-                case .word(let id): appendWord(id)
-                case .paragraph, .newline:
-                    spacing = true
-                    if case .paragraph = event { result += "\n" }
-                    result += "\n"
-                    pendingSpace = false
-                case .toggle: if !fixed { spacing.toggle() }
-                case .space:
-                    result += pendingSpace ? "  " : " "
-                    pendingSpace = false
-                case .close: closeLink()
-                case .link(let destination):
-                    target = destination
-                    linkStart = result.utf8.count
-                case .auto(let destination): onAutoLink(destination)
-                case .fixed(let value):
-                    flush()
-                    fixed = value
-                case .image(let offset):
-                    flush()
-                    blocks.append(Block(text: "", fixed: false, links: [], image: offset))
+        return UnsafeBufferPointer(start: page.blocks, count: page.block_count).map { part in
+            var links = [Link]()
+            var fonts = [FontSpan]()
+            for span in UnsafeBufferPointer(start: part.spans, count: part.span_count) {
+                let range = span.start..<(span.start + span.length)
+                if span.code == 0 {
+                    links.append(Link(target: Int(span.target), range: range))
+                } else if let code = UnicodeScalar(Int(span.code)) {
+                    fonts.append(FontSpan(code: Character(code), traits: Int(span.traits), range: range))
                 }
             }
+            return Block(text: String(cString: part.text), fixed: part.fixed != 0, links: links,
+                         image: part.image < 0 ? nil : Int(part.image), fonts: fonts, reflow: part.reflow != 0)
         }
-        flush()
-        return blocks
+    }
+
+    func recover(to folder: URL) throws {
+        switch inf_recover(handle, folder.path) {
+        case Int32(INF_OK): return
+        case Int32(INF_LIMIT): throw Failure.tooLarge
+        case Int32(INF_IO): throw Failure.export
+        default: throw Failure.malformed
+        }
     }
 }
 

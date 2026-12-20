@@ -11,10 +11,12 @@ import Foundation
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
             let book = try Book(url: url)
+            let b = try Book.Bytes(data: Data(contentsOf: url))
             if ProcessInfo.processInfo.environment["INF_SNAPSHOT"] == "1" {
-                print(book.title.debugDescription, book.codePage, book.words.debugDescription)
+                let (words, cells) = book.snapshot(b)
+                print(book.title.debugDescription, book.codePage, words.debugDescription)
                 for topic in book.topics {
-                    print(topic.title.debugDescription, topic.hidden, topic.level, topic.cells)
+                    print(topic.title.debugDescription, topic.hidden, topic.level, cells[topic.index])
                     var automatic = [Int]()
                     let blocks = try book.blocks(topic, onAutoLink: { automatic.append($0) })
                     for block in blocks {
@@ -24,10 +26,9 @@ import Foundation
                     print(automatic)
                 }
             }
-            let b = book.bytes
             let expected = try [b.word(8), b.offset(18), b.word(62), b.offset(64),
                                 b.word(72), b.offset(74), b.offset(83)]
-            let actual = book.fields
+            let actual = book.rawRecords.prefix(7).map { Int($0) }
             precondition(actual == expected)
             let pages = try book.topics.map { try book.text($0) }
             try checkNativeAPI(url, book, pages)

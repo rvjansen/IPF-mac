@@ -7,14 +7,39 @@ extern "C" {
 #endif
 
 typedef struct inf_book inf_book;
-enum { INF_OK, INF_INVALID, INF_LIMIT, INF_RUNTIME };
+enum { INF_OK, INF_INVALID, INF_LIMIT, INF_RUNTIME, INF_IO };
 /* The caller owns a successful handle. Borrowed ranges last until inf_close. */
 inf_book *inf_open(const char *path, int *status);
 /* UTF-8 BookManager display records. Caller releases with free(). */
 char *boo_read(const char *path, int *status);
-/* Internal viewer adapter. Trusted fields follow inf2ipf.crexx.
-   Release the returned UTF-8 project with free(). */
-char *inf_export_project(int argc, char **args, int *status);
+/* Rich UTF-8 views are owned by the book. All topic indices are zero-based.
+   Spans use UTF-8 byte offsets. A zero code denotes a link. */
+enum { INF_BOLD=1, INF_ITALIC=2, INF_UNDERLINE=4, INF_MONO=8, INF_HEADING=16, INF_LARGE=32 };
+typedef struct {
+    size_t start, length;
+    int target, code, traits;
+} inf_span;
+typedef struct {
+    const char *text;
+    int fixed, reflow;
+    int64_t image; /* -1 for text */
+    size_t span_count;
+    const inf_span *spans;
+} inf_block;
+typedef struct {
+    const char *title, *text;
+    int level, hidden;
+    size_t block_count, auto_count;
+    const inf_block *blocks;
+    const int *automatic;
+} inf_page;
+const char *inf_title(const inf_book *);
+int inf_is_boo(const inf_book *);
+const inf_page *inf_get_page(const inf_book *, size_t index);
+/* Release bitmap bytes and search records ("index excerpt\n") with free. */
+unsigned char *inf_bitmap(const inf_book *, uint32_t offset, size_t *length);
+char *inf_search(const inf_book *, const char *query);
+int inf_recover(const inf_book *, const char *folder);
 void inf_close(inf_book *book);
 size_t inf_topic_count(const inf_book *book);
 /* Zero-based topics. Strings use the book's encoding and remain valid until

@@ -4,6 +4,9 @@ The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
 and IBM BookManager books, with a SwiftUI interface. Run the following
 commands from the repository root.
 
+On macOS, run `make` to build the viewer and both command-line tools.
+Launch the app with `open macos/build/infviewer.app`.
+
 ## Compile a book in pure crexx
 
 [rxipfc](crexx/compiler/rxipfc.crexx) is a native compiler for IPF sources that writes OS/2 INF and HLP books.
@@ -18,18 +21,36 @@ The compiler builds independently of the viewer.
 See the [compiler notes](crexx/compiler/README.md) for the supported
 IPF subset, format limits and comparison tests.
 
+## Build the engine without Swift
+
+The shared engine provides the readers, layout, search, bitmap decoding
+and IPF export. Build it with a C compiler, Make and a matching cREXX
+CMake build. Put its `bin` on PATH. The bridge looks for internal VM
+headers using the adjacent CMake cache. Override `CREXX_SRC` and
+`CREXX_BIN` if needed. Keep `rxc`, `rxas`, `rxforge`, headers and runtime
+archives from the same build. Use a fresh build directory after switching
+cREXX versions.
+
+```sh
+make engine BUILD=build
+make engine-check BUILD=build
+```
+
+This produces `build/libinf.a`, `build/bin/inf2ipf` and `build/bin/rxipfc`.
+Omit `BUILD` to use the viewer's default directory, `macos/build`.
+The engine checks use Python 3 and a C client. They exercise Unicode
+search, automatic links, footnotes, compressed artwork, export and
+recompilation. The build has been tested on macOS. The Linux and Windows
+build rules still need validation on their respective platforms. The
+Windows rules assume a GNU-compatible toolchain with a POSIX shell.
+
 ## Build the viewer on macOS
 
-Use Xcode and a matching crexx CMake build with its `bin` on PATH.
-The bridge uses internal VM headers. The build looks up the source tree
-in the CMake cache next to that build's `bin` directory. Override
-`CREXX_SRC` and `CREXX_BIN` if needed. Keep `rxc`, `rxas`, `rxforge`,
-headers and runtime archives from the same build. Rebuild the archive
-after switching crexx versions.
+Use Xcode and the same cREXX build as the engine.
 
 ```sh
 make crexx-check
-open macos/build/infviewer-crexx.app
+open macos/build/infviewer.app
 ```
 
 Use `make viewer` for the standalone app and `make viewer-check` for the
@@ -52,8 +73,9 @@ and a `README.txt` with the matching rxipfc command.
 The command and the viewer’s Export IPF action both embed
 [inf2ipf.crexx](crexx/inf2ipf.crexx). It reconstructs markup, resolves
 resources and links, escapes text and selects the compiler profile.
-The [macOS adapter](macos/viewer/Recover.swift) supplies decoded records,
-extracts bitmaps and publishes the completed directory. The VM bridge
+[inf_reader.crexx](crexx/inf_reader.crexx) also reads resource and index
+tables for export. The [native host](crexx/project.c) stages the output
+and publishes it only when the project is complete. The VM bridge
 limits each of the input and output text buffers to 64 MiB. Bitmap files
 are separate. See the [recovery notes](macos/README.md) for limitations.
 
@@ -64,8 +86,9 @@ Open a .boo or .BOO file in the viewer.
 single-byte CP500 dictionaries. It reads the directory, chained topic index,
 prefix-compressed dictionary and logical records. The native bridge returns
 UTF-8 lines from `boo_read` (release with `free`). A `#` line starts a topic
-and `>` introduces a decoded display line or control. The Swift adapter maps
-these to the same topics, blocks and links used for INF.
+and `>` introduces a decoded display line or control. [boo_layout.crexx](crexx/boo_layout.crexx)
+maps these to the same topics, blocks and links used for INF. It resolves
+aliases and assigns portable font traits and reflow flags.
 
 The viewer reflows prose and interprets common BookManager font controls for
 headings, emphasis, underlining, citations, parameters and inline code. It uses
@@ -97,31 +120,48 @@ run it on the generated sample after `make crexx-check`.
 
 ```sh
 make crexx-example
-macos/build/inf-example macos/build/infviewer-crexx.app/Contents/Resources/Sample.inf
+macos/build/inf-example macos/build/infviewer.app/Contents/Resources/Sample.inf
 ```
 
-For a separate native client use `make crexx-library` and link
-`macos/build/libinf.dylib` with [inf.h](crexx/inf.h). The macOS build
-links the runtime into the dylib. Porting the build to another OS will
-require adapting the runtime link flags and library packaging.
+Use [inf.h](crexx/inf.h) with the static engine and the runtime flags
+in [forge.mk](crexx/forge.mk). On macOS, `make crexx-library` also builds
+`macos/build/libinf.dylib` with the runtime linked in.
 
 Open with `inf_open(path, &status)`, check for NULL and close with
-`inf_close(book)`. Use `inf_topic_count` and zero-based `inf_topic_title`
-and `inf_topic_text`. Copy each returned C string before the next title or
-text call. Strings are in the book's code page from `inf_code_page` (0 and
-65001 mean UTF-8). Plain text omits link metadata and image contents.
-Keep the source file unchanged while using the handle. Use the handle
-on one thread at a time.
+`inf_close(book)`. BookManager files use the .boo extension. Keep the
+source file unchanged and accessible throughout the handle's lifetime.
+Bitmap decoding and export read from it on demand.
 
-## Rich viewer records
+- `inf_title` and `inf_get_page` return borrowed UTF-8 data valid until
+  close. Topic indices are zero-based. Each page exposes its heading,
+  outline level, hidden state, text, automatic links and ordered blocks.
+- Blocks provide fixed-width and reflow flags, image offsets and spans.
+  Span ranges use UTF-8 byte positions. A zero code denotes a link.
+  Font spans retain the original code and include a bit mask of traits.
+- `inf_search` returns one UTF-8 line per hit with a decimal topic index,
+  a space and an excerpt. Search folds case and common Latin accents.
+  `inf_bitmap` returns a complete OS/2 BMP from [bitmap.crexx](crexx/bitmap.crexx).
+  Release both results with `free`.
+- `inf_recover` exports INF or HLP into a new directory. A nonzero
+  result indicates failure. BookManager export is unsupported.
+
+Legacy `inf_topic_title` and `inf_topic_text` use the book's code page
+(UTF-8 for BookManager). Copy each result before the next legacy text call.
+Use the handle from one thread at a time.
+
+## Low-level INF records
 
 `inf_records(book, &count)` returns a borrowed array of signed 64-bit
-integers valid until close. The SwiftUI viewer uses these for rich layout.
+integers valid until close. BookManager handles have no HSP records.
+[inf_layout.crexx](crexx/inf_layout.crexx) assembles the rich pages from
+the events, including word spacing, link spans and literal blocks. It
+decodes CP437 and CP850 text. The native host handles other legacy codecs,
+the compatibility API and index text.
 
 1. The seven header fields are topic count, topic table offset, cell count,
    cell table offset, dictionary count, dictionary offset and NLS offset.
 2. Each dictionary entry gives start and exclusive end byte offsets into
-   the original book. The host converts these bytes using the book code page.
+   the original book.
 3. Each topic gives heading start and exclusive end, hidden flag, level,
    cell count and that many zero-based cell IDs.
 4. Each cell gives a sequence of events terminated by zero. Positive values
@@ -140,11 +180,7 @@ integers valid until close. The SwiftUI viewer uses these for rich layout.
 | -9 / -10 | Begin / end fixed-width text | |
 | -11 | Image | Offset relative to image section |
 
-Open status 1 indicates invalid or unreadable data, 2 a resource limit
-(including eight million tokens per book), and 3 a runtime failure.
-
-The [Swift adapter](macos/viewer/Crexx.swift) caches cell events so search
-and navigation can reuse them. Swift still handles code pages, spacing,
-block layout, image decoding, search and export. The prototype reads all
-cells synchronously at open time, including unused ones. Large books can
-take longer to open and require more memory than the original lazy reader.
+Status 1 indicates invalid or unreadable data, 2 a resource limit
+(including eight million tokens per book), 3 a runtime failure and 4 a
+project filesystem error. The engine materializes rich pages at open time
+so navigation and search can reuse them.

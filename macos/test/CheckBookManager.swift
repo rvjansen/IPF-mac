@@ -34,8 +34,23 @@ import Foundation
                 precondition(empty == ["Part 3. Appendixes"])
             }
             if url.lastPathComponent.uppercased() == "ELBPRX04.BOO" {
-                let pages = try book.topics.flatMap { try book.blocks($0) }.map(\.text)
+                let blocks = try book.topics.flatMap { try book.blocks($0) }
+                let tables = blocks.filter { $0.text.contains("│ fl_to_int ") }
+                precondition(tables.count == 3)
+                for table in tables {
+                    let rows = table.text.split(separator: "\n")
+                    precondition(table.fixed && rows.first?.last == "┐" && rows.last?.last == "┘")
+                }
+                let arithmetic = tables.first { $0.text.contains("│ float ") }!
+                let bytes = Array(arithmetic.text.utf8)
+                let labels = arithmetic.links.map { String(decoding: bytes[$0.range], as: UTF8.self) }
+                precondition(labels.contains("5.10") && labels.contains("3.3.22"))
+                let pages = blocks.map(\.text)
                 let rows = pages.joined(separator: "\n").split(separator: "\n")
+                let loop = rows.firstIndex { $0.contains("─repeatable_parameter─┴") }!
+                let corner = rows[loop-2].prefix { $0 != "┌" }.count
+                precondition(rows[loop-1].dropFirst(corner).first == "▼")
+                precondition(rows.contains { $0.contains("= ? 1/7 + 1/8 + 1/9") })
                 let system = rows.firstIndex { $0.contains("─system─(─'─┬─PROLOG") }!
                 precondition(rows[system].hasPrefix("   ►►──") && rows[system].hasSuffix("─►"))
                 precondition(rows[system+2].hasPrefix("   ►──") && rows[system+2].hasSuffix("─►◄"))
@@ -50,6 +65,7 @@ import Foundation
                 }
                 let example = rows.first { $0.contains("term_get(pragma,trailgained,2048)") && $0.last == "│" }!
                 precondition(example.count == 79)
+                precondition(links == 7489)
                 let dp = book.topics.first { $0.title.hasPrefix("DP--cause a break") }!
                 let dpBlocks = try book.blocks(dp)
                 precondition(dpBlocks.first?.reflow == true)
@@ -58,6 +74,7 @@ import Foundation
                 let styles = intro.fonts.map {
                     String($0.code) + "=" + String(decoding: Array(intro.text.utf8)[$0.range], as: UTF8.self)
                 }
+                precondition(intro.fonts.map(\.traits) == [INF_BOLD, INF_MONO, INF_MONO])
                 precondition(styles == ["2=VM", "E=DP", "X=loop"])
                 precondition(dpBlocks.contains { $0.fixed && $0.text.contains("loop()") })
                 precondition(dpBlocks.contains { $0.fixed && $0.text.contains("──DP─") })

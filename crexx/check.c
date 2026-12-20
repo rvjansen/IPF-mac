@@ -1,0 +1,42 @@
+/* Smoke tests for the portable API, independent of Swift and the viewer. */
+#include "inf.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static inf_book *open_book(const char *file) {
+    int status;
+    inf_book *b = inf_open(file,&status);
+    assert(b && status==INF_OK && inf_topic_count(b)>0);
+    assert(!inf_get_page(b,inf_topic_count(b)));
+    return b;
+}
+
+int main(void) {
+    inf_book *b = open_book("crexx/compiler/test/reference/en_US437.inf");
+    assert(inf_code_page(b)==437 && !strcmp(inf_title(b),"Café"));
+    char *hits = inf_search(b,"cafe");
+    assert(hits && !strncmp(hits,"0 Café",7));
+    free(hits);
+    inf_close(b);
+
+    b = open_book("crexx/compiler/test/reference/links.hlp");
+    const inf_page *page = inf_get_page(b,0);
+    assert(page->auto_count==1 && page->automatic[0]==1);
+    assert(page->block_count && page->blocks[0].span_count==2);
+    const inf_span *link = page->blocks[0].spans;
+    assert(link->target==2 && link->length==4);
+    assert(!memcmp(page->blocks[0].text+link->start,"note",4));
+    inf_close(b);
+
+    b = open_book("crexx/compiler/test/reference/pos3.inf");
+    size_t size;
+    unsigned char *bmp = inf_bitmap(b,6141,&size);
+    assert(bmp && size==362 && bmp[0]=='B' && bmp[1]=='M');
+    free(bmp);
+    assert(!inf_bitmap(b,UINT32_MAX,&size) && !size);
+    inf_close(b);
+    puts("Verified UTF-8 titles, search, typed links, bitmap decoding and bounds.");
+    return 0;
+}

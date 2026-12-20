@@ -1,8 +1,9 @@
 # infviewer and rxipfc for macOS
 
 See the [build requirements](../README.md) and [compiler guide](../crexx/compiler/README.md).
-From this directory, run `make` for the rxipfc and inf2ipf command-line tools,
-`make viewer` for the app, or `make check` for the regression suite.
+From this directory, run `make` to build the viewer, rxipfc and inf2ipf.
+Use `make tools` for just the command-line tools, `make viewer` for the app,
+or `make check` for the regression suite.
 `make install` installs the command-line tools under PREFIX (default /usr/local).
 `make package` produces a tar archive of the tools.
 
@@ -18,7 +19,7 @@ See IBM's [OS/2 2.0 Information Presentation Facility Guide and Reference][ipf-g
 **L.W. Haynes** wrote the original Open Watcom WIPFC compiler, as recorded
 in [AUTHORS](AUTHORS).
 
-**OpenAI Codex** developed the macOS port, the `infviewer-crexx.app` reader
+**OpenAI Codex** developed the macOS port, the `infviewer.app` reader
 and the `inf2ipf` decompiler in collaboration with the project maintainer.
 
 See [IBM OS/2 manuals](doc/README.md) for the IPF tag reference, compiler
@@ -69,8 +70,8 @@ License 1.0. If you do not accept all its terms, do not use the code.
 Run `make viewer-check` with Xcode's Swift compiler to build the SwiftUI
 viewer and check its decoder. The app targets macOS 13 or later on the build
 machine's architecture. Launch it from Finder or run
-`open "build/infviewer-crexx.app"` in Terminal. The standalone, ad hoc signed
-archive is `build/infviewer-crexx.zip`.
+`open "build/infviewer.app"` in Terminal. The standalone, ad hoc signed
+archive is `build/infviewer.zip`.
 
 The app opens a four-topic sample book. Click + or − beside a chapter
 to expand or collapse its subtopics. Expand all and Collapse all apply

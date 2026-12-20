@@ -1,0 +1,109 @@
+/* Decode an OS/2 HSP bitmap. Emit BMP bytes as hex, one scanline
+   block per record, so the VM's text writer never sees binary data. */
+options levelb
+import rxfnsb
+arg args = .string[]
+b = readbinary(args[1])
+n = binlength(b)
+if n < 82 then return 1
+at = little(b,78,4)+args[2]
+if at < 0 | at+26 > n then return 1
+if little(b,at,2) <> 19810 | little(b,at+14,4) <> 12 | little(b,at+22,2) <> 1 then return 1
+w = little(b,at+18,2)
+h = little(b,at+20,2)
+depth = little(b,at+24,2)
+if w*h = 0 | w*h > 16777216 | wordpos(depth,'1 4 8 24') = 0 then return 1
+leftBytes = ((w*depth+31)/32)*4*h
+header = 26
+if depth <= 8 then header = header+3*2**depth
+p = at+header
+if p+6 > n then return 1
+finish = p+4+little(b,p,4)
+block = little(b,p+4,2)
+if block = 0 | finish > n then return 1
+say '424D'||le32(header+leftBytes)||bin2x(binsubstr(b,at+7,4))||le32(header)||bin2x(binsubstr(b,at+15,header-14))
+p = p+6
+do while p < finish & leftBytes > 0
+  if p+3 > finish then return 1
+  next = p+2+little(b,p,2)
+  if next <= p+3 | next > finish then return 1
+  kind = binbyte(b,p+3)
+  p = p+3
+  amount = min(block,leftBytes)
+  if kind = 0 then do
+    if next-p > amount then return 1
+    amount = next-p
+    say bin2x(binsubstr(b,p+1,amount))
+  end
+  else if kind = 2 then do
+    pixels = expand(b,p,next,amount)
+    if pixels == '' then return 1
+    say pixels
+  end
+  else return 1
+  leftBytes = leftBytes-amount
+  p = next
+end
+if leftBytes <> 0 then return 1
+return 0
+
+/* MSB-first LZW. Store dictionary slices as offsets into the current
+   hex buffer, including the first character of the next phrase. */
+expand: procedure = .string
+  arg b = .binary, p = .int, finish = .int, limit = .int
+  starts = .int[]
+  sizes = .int[]
+  previous = 0
+  nextCode = 258
+  width = 9
+  bits = 0
+  buffer = 0
+  out = ''
+  do while (p < finish | bits > 0) & length(out) < 2*limit
+    do while bits < width
+      buffer = buffer*256
+      if p < finish then buffer = buffer+binbyte(b,p+1)
+      p = p+1
+      bits = bits+8
+    end
+    bits = bits-width
+    scale = 2**bits
+    code = buffer/scale
+    buffer = buffer%scale
+    if code = 257 then leave
+    if code = 256 then do
+      width = 9
+      nextCode = 258
+      previous = 0
+      iterate
+    end
+    start = length(out)+1
+    select
+      when code < 256 then piece = d2x(code,2)
+      when code < nextCode then piece = substr(out,starts[code],sizes[code])
+      when code = nextCode & previous > 0 then piece = substr(out,previous)||substr(out,previous,2)
+      otherwise return ''
+    end
+    assembler append out,piece
+    if length(out) > 2*limit then return ''
+    if previous > 0 & nextCode < 4096 then do
+      starts[nextCode] = previous
+      sizes[nextCode] = start-previous+2
+      nextCode = nextCode+1
+      if nextCode = 2**width-1 & width < 12 then width = width+1
+    end
+    previous = start
+  end
+  return left(out,2*limit,'0')
+
+little: procedure = .int
+  arg b = .binary, p = .int, size = .int
+  result = 0
+  do j = size to 1 by -1
+    result = result*256+binbyte(b,p+j)
+  end
+  return result
+
+le32: procedure = .string
+  arg n = .int
+  return d2x(n%256,2)||d2x((n/256)%256,2)||d2x((n/65536)%256,2)||d2x(n/16777216,2)

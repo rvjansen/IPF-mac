@@ -120,7 +120,7 @@ struct Library: View {
             defer { session.exporting = false }
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    _ = try book.recover(to: destination)
+                    try book.recover(to: destination)
                 }.value
                 NSWorkspace.shared.activateFileViewerSelecting([destination.appendingPathComponent("book.ipf")])
             } catch {
@@ -285,23 +285,17 @@ struct Page: View {
             guard let a = AttributedString.Index(start, within: value),
                   let b = AttributedString.Index(end, within: value) else { continue }
             let range = a..<b
-            if span.code == "_" || "4567".contains(span.code) {
-                value[range].underlineStyle = .single
-            }
-            // Keep character advances uniform in diagrams and examples.
+            if span.traits & INF_UNDERLINE != 0 { value[range].underlineStyle = .single }
             guard !block.fixed else { continue }
-            let base = Font.system(size: size, design: mono ? .monospaced : .default)
-            let font: Font
-            switch span.code {
-            case "0", "H", "I", "J", "K", "L", "M":
-                let scale: CGFloat = "0HI".contains(span.code) ? 1.35 : 1.15
-                font = .system(size: size * scale, weight: .semibold, design: mono ? .monospaced : .default)
-            case "1", "5", "C", "V", "Z": font = base.italic()
-            case "2", "6", "8", "B", "D", "W", "P", "R": font = base.bold()
-            case "3", "7", "9": font = base.bold().italic()
-            case "E", "X", "A": font = .custom("Menlo-Regular", fixedSize: size)
-            default: continue
+            let design: Font.Design = mono ? .monospaced : .default
+            var font = Font.system(size: size, design: design)
+            if span.traits & (INF_HEADING | INF_LARGE) != 0 {
+                let scale: CGFloat = span.traits & INF_LARGE != 0 ? 1.35 : 1.15
+                font = .system(size: size * scale, weight: .semibold, design: design)
             }
+            if span.traits & INF_MONO != 0 { font = .custom("Menlo-Regular", fixedSize: size) }
+            if span.traits & INF_BOLD != 0 { font = font.bold() }
+            if span.traits & INF_ITALIC != 0 { font = font.italic() }
             value[range].font = font
         }
         for link in block.links {

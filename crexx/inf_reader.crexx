@@ -7,6 +7,33 @@ h = readbinary(args[1])
 n = binlength(h)
 if n < 155 then return 1
 if octet(h,0) <> 72 | octet(h,1) <> 83 | octet(h,2) <> 80 then return 1
+/* Export-only records use the original table offsets. Leave optional
+   index tables untouched during ordinary viewing. */
+if args[0] = 2 then do
+  resources = u16(h,22)
+  base = u32(h,24)
+  if resources > 0 & base+4*resources > n then return 1
+  do r = 0 to resources-1
+    say 0 (1+u16(h,base+2*(resources+r))) u16(h,base+2*r)
+  end
+  do header = 34 to 44 by 10
+    offset = u32(h,header+2)
+    do ix = 0 to u16(h,header)-1
+      if offset+5 > n then return 1
+      start = offset+5
+      finish = start+octet(h,offset)
+      mask = octet(h,offset+1)
+      if mask >= 128 then do
+        if start >= finish | start >= n then return 1
+        start = start+1+octet(h,start)
+      end
+      if start > finish | finish > n then return 1
+      say 1 (1+u16(h,offset+3)) mask header ix start finish
+      offset = finish+4*octet(h,offset+2)
+    end
+  end
+  return 0
+end
 topics = u16(h,8)
 table = u32(h,18)
 cells = u16(h,62)

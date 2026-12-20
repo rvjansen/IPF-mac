@@ -1,0 +1,41 @@
+# Included from the repository root. No Swift compiler is needed here.
+BUILD ?= macos/build
+MODULES = inf_reader boo_reader inf_layout boo_layout bitmap inf2ipf
+PACKAGES = $(addprefix $(BUILD)/lib,$(addsuffix .a,$(MODULES)))
+$(BUILD)/libboo_layout.a: EXTRA_MODULES = "$(abspath $(CREXX_BIN))/classlib.rxbin"
+$(BUILD)/libboo_layout.a: $(CREXX_BIN)/classlib.rxbin
+$(PACKAGES): $(BUILD)/lib%.a: crexx/%.crexx
+	mkdir -p $(BUILD)
+	cp $< $(BUILD)/
+	cd $(BUILD) && rxc $* && rxas $* && rxforge --emit-lib -o lib$*.a $*.rxbin $(EXTRA_MODULES)
+
+$(BUILD)/inf.o: crexx/inf.c crexx/inf.h crexx/project.h crexx/forge.mk crexx/engine.mk
+	mkdir -p $(BUILD)
+	$(CC) -O2 -fPIC $(INCLUDES) -c $< -o $@
+
+$(BUILD)/project.o: crexx/project.c crexx/project.h crexx/inf.h
+	mkdir -p $(BUILD)
+	$(CC) -O2 -fPIC -c $< -o $@
+
+$(BUILD)/libinf.a: $(BUILD)/inf.o $(BUILD)/project.o $(PACKAGES)
+ifeq ($(shell uname -s),Darwin)
+	libtool -static -o $@ $^
+else
+	(printf 'CREATE $@\nADDMOD $<\nADDMOD $(BUILD)/project.o\n'; for lib in $(PACKAGES); do echo "ADDLIB $$lib"; done; printf 'SAVE\nEND\n') | $(AR) -M
+endif
+
+$(BUILD)/bin/inf2ipf: crexx/cli.c $(BUILD)/libinf.a
+	mkdir -p $(BUILD)/bin
+	$(CC) -O2 $^ $(RUNTIME) -o $@
+
+.PHONY: inf2ipf engine
+inf2ipf: $(BUILD)/bin/inf2ipf
+engine: inf2ipf rxipfc
+
+$(BUILD)/engine-test: crexx/check.c $(BUILD)/libinf.a
+	$(CC) -O2 $^ $(RUNTIME) -o $@
+
+.PHONY: engine-check
+engine-check: engine $(BUILD)/engine-test
+	$(BUILD)/engine-test
+	python3 crexx/test_export.py $(BUILD)/bin

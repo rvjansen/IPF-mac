@@ -3,18 +3,19 @@ import Foundation
 @main struct RoundTrip {
     static func main() throws {
         let books = try CommandLine.arguments.dropFirst().map { try Book(url: URL(fileURLWithPath: $0)) }
+        let bytes = try CommandLine.arguments.dropFirst().map { try Book.Bytes(data: Data(contentsOf: URL(fileURLWithPath: $0))) }
         let a = books[0], b = books[1]
         precondition(a.title == b.title && a.topics.count == b.topics.count)
         precondition(a.codePage == b.codePage)
         for field in [22, 34, 44] {
-            let before = try a.bytes.word(field), after = try b.bytes.word(field)
+            let before = try bytes[0].word(field), after = try bytes[1].word(field)
             precondition(before == after, "Resource or index count changed at field \(field)")
         }
-        let n = try a.bytes.word(22)
-        let first = try a.bytes.offset(24), second = try b.bytes.offset(24)
+        let n = try bytes[0].word(22)
+        let first = try bytes[0].offset(24), second = try bytes[1].offset(24)
         for i in 0..<(n * 2) {
-            let original = try a.bytes.word(first + i * 2)
-            let recovered = try b.bytes.word(second + i * 2)
+            let original = try bytes[0].word(first + i * 2)
+            let recovered = try bytes[1].word(second + i * 2)
             precondition(original == recovered, "Resource map changed")
         }
         var pictures = Set<Int>()

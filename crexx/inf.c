@@ -1,3 +1,15 @@
+#ifndef _WIN32
+#define _GNU_SOURCE
+#include <iconv.h>
+#include <unistd.h>
+#else
+#include <windows.h>
+#include <direct.h>
+#define strcasecmp _stricmp
+#endif
+#include "project.h"
+#include <stdarg.h>
+
 #include "inf.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -6,14 +18,23 @@
 #include "rxvmintp.h"
 #include "rxvm.h"
 #include "rxvmplugin_framework.h"
+#ifndef _WIN32
 #include <pthread.h>
 static pthread_once_t once = PTHREAD_ONCE_INIT;
+#endif
 static void init_decimal(void) { CALL_PLUGIN_INITIALIZER(CREXX_STATIC_DECIMAL_PLUGIN_ID); }
 #include "jit/rxvm_jit_auto.h"
 
 extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_boo_reader, rxforge_pkg_inf2ipf, rxforge_pkg_library;
 
+extern const rxvm_forge_package_v1 rxforge_pkg_inf_layout, rxforge_pkg_boo_layout,
+    rxforge_pkg_classlib, rxforge_pkg_bitmap;
+
 struct inf_book {
+    char *path, *layout, *title;
+    int boo;
+    size_t total;
+    inf_page *pages;
     FILE *source;
     size_t *topics, *cells;
     int page;
@@ -74,14 +95,52 @@ limit:
     return -1;
 }
 
+/* Decode the hex stream incrementally. In particular a 24-bit image can
+   exceed the text stream limit in hex, even when the BMP fits easily. */
+static int collect_pixels(int stream, const char *bytes, size_t length, void *userdata) {
+    inf_book *b = userdata;
+    if (stream != 1 || b->error) return b->error ? -1 : 0;
+    if (length > 128*1024*1024 || b->used + length/2 + 1 > 64*1024*1024) goto limit;
+    if (b->used + length/2 + 1 > b->allocated) {
+        size_t cap = 2*(b->used + length/2 + 4096);
+        char *data = realloc(b->text,cap);
+        if (!data) goto limit;
+        b->text = data;
+        b->allocated = cap;
+    }
+    for (size_t i=0; i<length; i++) {
+        char c = bytes[i];
+        if (c=='\n' || c=='\r') continue;
+        int x;
+        if (c>='0' && c<='9') x = c-'0';
+        else if (c>='A' && c<='F') x = c-'A'+10;
+        else { b->error = INF_INVALID; return -1; }
+        if (b->digits) b->text[b->used++] = (char)(b->value | x);
+        else b->value = x<<4;
+        b->digits ^= 1;
+    }
+    return 0;
+limit:
+    b->error = INF_LIMIT;
+    return -1;
+}
+
 static int run_module(inf_book *b, const rxvm_forge_package_v1 *module, int argc, char **args) {
-    const rxvm_forge_package_v1 *packages[] = { module, &rxforge_pkg_library };
+    const rxvm_forge_package_v1 *packages[] = { module, &rxforge_pkg_library, &rxforge_pkg_classlib };
     rxvm_context ctx;
     int rc = INF_RUNTIME;
+#ifdef _WIN32
+    static LONG ready;
+    if (InterlockedCompareExchange(&ready, 1, 0) == 0) {
+        init_decimal();
+        InterlockedExchange(&ready, 2);
+    } else while (InterlockedCompareExchange(&ready, 2, 2) != 2) Sleep(0);
+#else
     pthread_once(&once, init_decimal);
+#endif
     rxinimod(&ctx);
     ctx.autoload_enabled = 0;
-    for (size_t i = 0; i < sizeof(packages)/sizeof(*packages); i++) {
+    for (size_t i = 0; i < (module == &rxforge_pkg_boo_layout ? 3 : 2); i++) {
         const rxvm_forge_package_v1 *pkg = packages[i];
         size_t start = ctx.num_modules;
         if (rxldmodm(&ctx, (char *)pkg->rxbin_data, pkg->rxbin_size) <= 0 ||
@@ -91,6 +150,7 @@ static int run_module(inf_book *b, const rxvm_forge_package_v1 *module, int argc
     if (rxvm_program_generation_seal(&ctx, &generation) != RXVM_PROGRAM_OK ||
         rxldmodp(&ctx) == -1) goto done;
     ctx.active.output_writer = module == &rxforge_pkg_inf_reader ? collect : collect_lines;
+    if (module == &rxforge_pkg_bitmap) ctx.active.output_writer = collect_pixels;
     ctx.active.output_userdata = b;
     rc = rxvm_run(&ctx, argc, args);
 done:
@@ -103,7 +163,7 @@ static int run_reader(inf_book *b, const char *path, int boo) {
     return run_module(b, boo ? &rxforge_pkg_boo_reader : &rxforge_pkg_inf_reader, 1, args);
 }
 
-char *inf_export_project(int argc, char **args, int *status) {
+static char *inf_export_project(int argc, char **args, int *status) {
     inf_book b = {0};
     int rc = run_module(&b, &rxforge_pkg_inf2ipf, argc, args);
     if (status) *status = rc;
@@ -161,12 +221,261 @@ char *boo_read(const char *path, int *status) {
     return b.text;
 }
 
+/* Native text codecs provide the legacy code pages on each platform.
+   HSP input spans never exceed 255 bytes. */
+static char *convert(int page, const char *input, int to_utf8) {
+    if (!page || page == 65001 || !*input) return strdup(input);
+#ifdef _WIN32
+    UINT from = to_utf8 ? page : CP_UTF8, to = to_utf8 ? CP_UTF8 : page;
+    int n = MultiByteToWideChar(from, 0, input, -1, NULL, 0);
+    WCHAR *wide = n ? malloc(n*sizeof(*wide)) : NULL;
+    if (!wide) return NULL;
+    MultiByteToWideChar(from, 0, input, -1, wide, n);
+    n = WideCharToMultiByte(to, 0, wide, -1, NULL, 0, NULL, NULL);
+    char *out = n ? malloc(n) : NULL;
+    if (out) WideCharToMultiByte(to, 0, wide, -1, out, n, NULL, NULL);
+    free(wide);
+    return out;
+#else
+    char cp[20];
+    snprintf(cp, sizeof cp, "CP%d", page);
+    iconv_t cd = iconv_open(to_utf8 ? "UTF-8" : cp, to_utf8 ? cp : "UTF-8");
+    if (cd == (iconv_t)-1) return NULL;
+    size_t len = strlen(input), room = len*4+8;
+    char *out = malloc(room+1), *p = out, *src = (char *)input;
+    if (out && iconv(cd, &src, &len, &p, &room) == (size_t)-1) {
+        free(out);
+        out = NULL;
+    } else if (out) *p = 0;
+    iconv_close(cd);
+    return out;
+#endif
+}
+
+typedef struct { char **v; int n, cap, error; size_t bytes; } fields;
+static void push(fields *a, char *owned) {
+    if (!owned || a->error) goto fail;
+    a->bytes += strlen(owned)+1;
+    if (a->bytes > 64*1024*1024) goto fail;
+    if (a->n == a->cap) {
+        int cap = a->cap ? 2*a->cap : 256;
+        char **v = realloc(a->v, (cap+1)*sizeof(*v));
+        if (!v) goto fail;
+        a->v = v;
+        a->cap = cap;
+    }
+    a->v[a->n++] = owned;
+    a->v[a->n] = NULL;
+    return;
+fail:
+    a->error = INF_LIMIT;
+    free(owned);
+}
+static void substring(fields *a, const char *p, size_t n) {
+    char *value = malloc(n+1);
+    if (value) {
+        memcpy(value,p,n);
+        value[n] = 0;
+    }
+    push(a,value);
+}
+static void field(fields *a, const char *format, ...) {
+    char buf[128];
+    va_list ap;
+    va_start(ap, format);
+    int n = vsnprintf(buf, sizeof buf, format, ap);
+    va_end(ap);
+    push(a, n >= 0 && (size_t)n < sizeof buf ? strdup(buf) : NULL);
+}
+static void clear_fields(fields *a) {
+    for (int i=0; i<a->n; i++) free(a->v[i]);
+    free(a->v);
+}
+static char *read_span(const inf_book *b, size_t lo, size_t hi, int layout) {
+    char buf[256];
+    if (hi-lo >= sizeof buf || fseek(b->source, lo, SEEK_SET) ||
+        fread(buf, 1, hi-lo, b->source) != hi-lo) return NULL;
+    buf[hi-lo] = 0;
+    if (layout && (b->page == 850 || b->page == 437)) {
+        const char *hex = "0123456789ABCDEF";
+        size_t n = strlen(buf);
+        char *out = malloc(2*n+1);
+        if (!out) return NULL;
+        for (size_t i=0; i<n; i++) {
+            unsigned char byte = buf[i];
+            out[2*i] = hex[byte>>4];
+            out[2*i+1] = hex[byte&15];
+        }
+        out[2*n] = 0;
+        return out;
+    }
+    return convert(b->page, buf, 1);
+}
+static char *numbers(const int64_t *p, size_t n) {
+    char *buf = malloc(12*n+1), *dest = buf;
+    if (!buf) return NULL;
+    while (n--) dest += sprintf(dest, "%lld ", (long long)*p++);
+    *dest = 0;
+    return buf;
+}
+static int layout_fields(inf_book *b, fields *a) {
+    const int64_t *r = b->records;
+    field(a, "%d %d %d", (int)r[0], (int)r[4], b->page);
+    push(a, read_span(b,107,155,1));
+    for (int i=0; i<r[4]; i++)
+        push(a, read_span(b,r[7+2*i],r[8+2*i],1));
+    for (int i=0; i<r[0]; i++) {
+        const int64_t *t = r+b->topics[i];
+        char *ids = numbers(t+5,t[4]);
+        if (!ids) return INF_LIMIT;
+        char *desc = malloc(strlen(ids)+32);
+        if (desc) sprintf(desc,"%d %d %s",(int)t[3],(int)t[2],ids);
+        free(ids);
+        push(a, desc);
+        push(a, read_span(b,t[0],t[1],1));
+    }
+    for (int i=0; i<r[2]; i++) {
+        size_t end = i+1 < r[2] ? b->cells[i+1] : b->count;
+        push(a, numbers(r+b->cells[i],end-b->cells[i]-1));
+    }
+    return a->error;
+}
+
+/* Index the layout stream in place. Continuation rows start with >.
+   Pointers to titles and blocks remain valid until inf_close. */
+static char *advance(char *p, size_t count) {
+    while (count-- && *p) {
+        p++;
+        while ((*p & 0xc0) == 0x80) p++;
+    }
+    return p;
+}
+static void *grow(const void *p, size_t n, size_t size) {
+    if (n && (n & (n-1))) return (void *)p;
+    return realloc((void *)p,(n ? 2*n : 1)*size);
+}
+static int parse_layout(inf_book *b) {
+    char *s = b->layout;
+    inf_page *page = NULL;
+    inf_block *block = NULL;
+    while (s && *s) {
+        char *end = strchr(s,'\n');
+        if (!end) return INF_INVALID;
+        *end++ = 0;
+        char tag = *s++;
+        if (tag == 'D') b->title = s;
+        else if (tag == 'T') {
+            if (b->total >= 65535) return INF_LIMIT;
+            inf_page *pages = grow(b->pages,b->total,sizeof(*pages));
+            if (!pages) return INF_LIMIT;
+            b->pages = pages;
+            page = &pages[b->total++];
+            *page = (inf_page){0};
+            int n = 0;
+            if (sscanf(s,"%d %d%n",&page->level,&page->hidden,&n)!=2 || s[n]!=' ') return INF_INVALID;
+            page->title = s+n+1;
+            block = NULL;
+        } else if (!page) return INF_INVALID;
+        else if (tag == 'A') {
+            int *a = grow(page->automatic,page->auto_count,sizeof(int));
+            if (!a) return INF_LIMIT;
+            page->automatic = a;
+            a[page->auto_count++] = atoi(s);
+        } else if (tag == 'B' || tag == 'M') {
+            inf_block *blocks = grow(page->blocks,page->block_count,sizeof(*blocks));
+            if (!blocks) return INF_LIMIT;
+            page->blocks = blocks;
+            block = &blocks[page->block_count++];
+            *block = (inf_block){.image=-1,.text=""};
+            if (tag == 'M') block->image = strtoll(s,NULL,10);
+            else {
+                if (strlen(s)<4 || s[1]!=' ' || s[3]!=' ') return INF_INVALID;
+                block->fixed = s[0]=='1';
+                block->reflow = s[2]=='1';
+                block->text = s+4;
+                char *out = end-1;
+                while (*end == '>') {
+                    char *next = strchr(++end,'\n');
+                    if (!next) return INF_INVALID;
+                    *out++ = '\n';
+                    memmove(out,end,next-end);
+                    out += next-end;
+                    end = next+1;
+                }
+                *out = 0;
+            }
+        } else if (block && (tag == 'L' || tag == 'F')) {
+            inf_span *spans = grow(block->spans,block->span_count,sizeof(*spans));
+            if (!spans) return INF_LIMIT;
+            block->spans = spans;
+            inf_span *span = &spans[block->span_count++];
+            *span = (inf_span){.target=-1};
+            if (tag == 'F') span->code = (unsigned char)*s++;
+            size_t lo, len;
+            if (sscanf(s,"%d %zu %zu",tag=='F'?&span->traits:&span->target,&lo,&len)!=3) return INF_INVALID;
+            char *first = advance((char *)block->text,lo);
+            span->start = first-block->text;
+            span->length = advance(first,len)-first;
+        } else return INF_INVALID;
+        s = end;
+    }
+    if (!b->title || !b->total || (!b->boo && b->total != (size_t)b->records[0])) return INF_INVALID;
+    for (size_t i=0; i<b->total; i++) {
+        page = &b->pages[i];
+        size_t len = 1;
+        for (size_t j=0; j<page->block_count; j++) len += strlen(page->blocks[j].text)+1;
+        char *p = malloc(len);
+        if (!p) return INF_LIMIT;
+        page->text = p;
+        for (size_t j=0; j<page->block_count; j++) {
+            if (j) *p++ = '\n';
+            const inf_block *part = &page->blocks[j];
+            for (size_t k=0; k<part->span_count; k++)
+                if (!part->spans[k].code && (size_t)part->spans[k].target >= b->total) return INF_INVALID;
+            size_t size = strlen(part->text);
+            memcpy(p,part->text,size);
+            p += size;
+        }
+        *p = 0;
+    }
+    return INF_OK;
+}
+
 inf_book *inf_open(const char *path, int *status) {
-    inf_book *b = calloc(1, sizeof(*b));
-    if (b && path) b->source = fopen(path, "rb");
-    int rc = !b ? INF_LIMIT : !b->source ? INF_INVALID : run_reader(b, path, 0);
-    if (!rc) rc = index_book(b);
-    else if (rc != INF_INVALID && rc != INF_LIMIT) rc = INF_RUNTIME;
+    inf_book *b = calloc(1,sizeof(*b));
+    fields a = {0};
+    inf_book layout = {0};
+    int rc = INF_LIMIT;
+    if (!b || !path || !(b->path = strdup(path))) goto done;
+    b->source = fopen(path,"rb");
+    if (!b->source) { rc=INF_INVALID; goto done; }
+    const char *suffix = strrchr(path,'.');
+    b->boo = suffix && !strcasecmp(suffix,".boo");
+    if (b->boo) {
+        b->page = 500;
+        if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
+        char *data = boo_read(path,&rc);
+        if (!data) goto done;
+        char *next;
+        for (char *line=data; *line; line=next+1) {
+            next = strchr(line,'\n');
+            if (!next) { rc=INF_INVALID; break; }
+            *next = 0;
+            push(&a,strdup(line));
+        }
+        free(data);
+    } else {
+        rc = run_reader(b,path,0);
+        if (!rc) rc = index_book(b);
+        if (!rc) rc = layout_fields(b,&a);
+    }
+    if (!rc) rc = a.error;
+    if (!rc) rc = run_module(&layout,b->boo ? &rxforge_pkg_boo_layout : &rxforge_pkg_inf_layout,a.n,a.v);
+    b->layout = layout.text;
+    if (!rc) rc = parse_layout(b);
+done:
+    clear_fields(&a);
+    if (!rc && (!b || !b->total)) rc = INF_INVALID;
     if (status) *status = rc;
     if (rc) { inf_close(b); return NULL; }
     return b;
@@ -175,6 +484,16 @@ inf_book *inf_open(const char *path, int *status) {
 void inf_close(inf_book *b) {
     if (!b) return;
     if (b->source) fclose(b->source);
+    for (size_t i=0; i<b->total; i++) {
+        inf_page *p = &b->pages[i];
+        for (size_t j=0; j<p->block_count; j++) free((void *)p->blocks[j].spans);
+        free((void *)p->automatic);
+        free((void *)p->blocks);
+        free((void *)p->text);
+    }
+    free(b->pages);
+    free(b->layout);
+    free(b->path);
     free(b->topics);
     free(b->cells);
     free(b->text);
@@ -182,103 +501,124 @@ void inf_close(inf_book *b) {
     free(b);
 }
 
-size_t inf_topic_count(const inf_book *b) { return b->records[0]; }
-
+const char *inf_title(const inf_book *b) { return b->title; }
+int inf_is_boo(const inf_book *b) { return b->boo; }
+size_t inf_topic_count(const inf_book *b) { return b->total; }
+int inf_code_page(const inf_book *b) { return b->page; }
+const inf_page *inf_get_page(const inf_book *b,size_t i) {
+    return b && i<b->total ? &b->pages[i] : NULL;
+}
 const int64_t *inf_records(const inf_book *b, size_t *count) {
     *count = b->count;
     return b->records;
 }
-
-int inf_code_page(const inf_book *b) { return b->page; }
-
-static int append(inf_book *b, const char *s, size_t n) {
-    size_t need = b->used + n + 1;
-    if (need > 8000001) return 0;
-    if (need > b->allocated) {
-        char *p = realloc(b->text, need * 2 + 256);
-        if (!p) return 0;
-        b->text = p;
-        b->allocated = need * 2 + 256;
-    }
-    memcpy(b->text+b->used, s, n);
-    b->used += n;
-    b->text[b->used] = 0;
-    return 1;
-}
-
-static int append_span(inf_book *b, const int64_t *span) {
-    char bytes[256];
-    size_t len = span[1] - span[0];
-    if (len >= sizeof(bytes) || fseek(b->source, span[0], SEEK_SET) ||
-        fread(bytes, 1, len, b->source) != len) return 0;
-    bytes[len] = 0;
-    return append(b, bytes, strlen(bytes));
-}
-
-const char *inf_topic_title(inf_book *b, size_t index) {
-    if (!b || index >= inf_topic_count(b)) return NULL;
-    b->used = 0;
-    if (!append_span(b, b->records + b->topics[index])) return NULL;
-    if (!b->used) snprintf(b->text, b->allocated, "Topic %zu", index+1);
+static const char *legacy(inf_book *b,const char *text) {
+    free(b->text);
+    b->text = convert(b->boo ? 0 : b->page,text,0);
     return b->text;
 }
-
-/* Plain text clients join the same blocks as the rich viewer. An image
-   contributes an empty block, so surrounding line breaks are preserved. */
-static int flush_block(inf_book *b, size_t *start, int *blocks, int image) {
-    size_t lo = *start, hi = b->used;
-    while (lo < hi && (b->text[lo] == '\n' || b->text[lo] == '\r')) lo++;
-    while (hi > lo && (b->text[hi-1] == '\n' || b->text[hi-1] == '\r')) hi--;
-    b->used = *start;
-    if (hi > lo) {
-        if ((*blocks)++) {
-            memmove(b->text+b->used+1, b->text+lo, hi-lo);
-            b->text[b->used++] = '\n';
-        } else memmove(b->text+b->used, b->text+lo, hi-lo);
-        b->used += hi-lo;
-    }
-    if (image && (*blocks)++ && !append(b, "\n", 1)) return 0;
-    *start = b->used;
-    return append(b, "", 0);
+const char *inf_topic_title(inf_book *b,size_t i) {
+    const inf_page *page = inf_get_page(b,i);
+    return page ? legacy(b,page->title) : NULL;
+}
+const char *inf_topic_text(inf_book *b,size_t i) {
+    const inf_page *page = inf_get_page(b,i);
+    return page ? legacy(b,page->text) : NULL;
 }
 
-const char *inf_topic_text(inf_book *b, size_t index) {
-    if (!b || index >= inf_topic_count(b)) return NULL;
-    const int64_t *topic = b->records + b->topics[index];
-    int fixed = 0, pending = 0, blocks = 0, budget = 8000000;
-    size_t start = 0;
-    b->used = 0;
-    for (int i = 0; i < topic[4]; i++) {
-        int spacing = 1;
-        const int64_t *p = b->records + b->cells[topic[5+i]];
-        while (*p) {
-            if (--budget <= 0) return NULL;
-            int op = (int)*p++;
-            switch (op) {
-            case -1: case -4:
-                spacing = 1;
-                pending = 0;
-                if (!append(b, "\n\n", op == -1 ? 2 : 1)) return NULL;
-                break;
-            case -2: case -6: break;
-            case -3: if (!fixed) spacing = !spacing; break;
-            case -5:
-                if (!append(b, "  ", pending ? 2 : 1)) return NULL;
-                pending = 0;
-                break;
-            case -7: case -8: p++; break;
-            case -9: case -10: case -11:
-                if (!flush_block(b, &start, &blocks, op == -11)) return NULL;
-                if (op == -11) p++;
-                else fixed = op == -9;
-                pending = 0;
-                break;
-            default:
-                if (pending && !append(b, " ", 1)) return NULL;
-                if (!append_span(b, b->records + 7 + 2*(op-1))) return NULL;
-                pending = spacing && !fixed;
+char *inf_search(const inf_book *b, const char *query) {
+    if (!b || !query) return NULL;
+    if (!*query) return strdup("");
+    char **args = calloc(3+2*b->total,sizeof(*args));
+    if (!args) return NULL;
+    args[0] = "find";
+    args[1] = (char *)query;
+    for (size_t i=0; i<b->total; i++) {
+        args[2+2*i] = (char *)b->pages[i].title;
+        args[3+2*i] = (char *)b->pages[i].text;
+    }
+    inf_book result = {0};
+    int rc = run_module(&result,&rxforge_pkg_inf_layout,2+2*b->total,args);
+    free(args);
+    if (rc) { free(result.text); return NULL; }
+    return result.text ? result.text : strdup("");
+}
+
+unsigned char *inf_bitmap(const inf_book *b,uint32_t offset,size_t *length) {
+    *length = 0;
+    if (!b || b->boo) return NULL;
+    char value[16];
+    snprintf(value,sizeof value,"%u",offset);
+    char *args[] = { b->path,value,NULL };
+    inf_book result = {0};
+    if (run_module(&result,&rxforge_pkg_bitmap,2,args) || !result.text) {
+        free(result.text);
+        return NULL;
+    }
+    if (result.digits || result.used<26) { free(result.text); return NULL; }
+    *length = result.used;
+    return (unsigned char *)result.text;
+}
+
+/* Supply only decoded fields to inf2ipf. Resource and index tables are
+   optional when reading, so ask the reader for them at export time. */
+char *inf_project_data(const inf_book *b,image_writer write_image,void *context,int *status) {
+    fields a = {0};
+    inf_book meta = {0};
+    char *args[] = {b->path,"index",NULL};
+    char *data = NULL;
+    int rc = run_module(&meta,&rxforge_pkg_inf_reader,2,args);
+    if (rc) goto done;
+    field(&a,"%d",b->page);
+    field(&a,"%zu",b->total);
+    push(&a,strdup(b->title));
+    for (size_t i=0; i<b->total; i++) {
+        field(&a,"%d %d",b->pages[i].level,b->pages[i].hidden);
+        push(&a,strdup(b->pages[i].title));
+    }
+    for (size_t i=0; i<meta.count;) {
+        const int64_t *r = meta.records+i;
+        size_t width = *r ? 7 : 3;
+        if (meta.count-i < width) { rc=INF_INVALID; goto done; }
+        if (!*r) field(&a,"R %d %d",(int)r[1],(int)r[2]);
+        else {
+            field(&a,"I %d %d %d %d",(int)r[1],(int)r[2],(int)r[3],(int)r[4]);
+            push(&a,read_span(b,r[5],r[6],0));
+        }
+        i += width;
+    }
+    for (size_t i=0; i<b->total && !a.error; i++) {
+        const inf_page *p = b->pages+i;
+        field(&a,"T");
+        for (size_t j=0; j<p->auto_count; j++) field(&a,"A %d",p->automatic[j]+1);
+        for (size_t j=0; j<p->block_count; j++) {
+            const inf_block *part = p->blocks+j;
+            if (part->image>=0) {
+                int state;
+                rc = write_image(b,context,part->image,&state);
+                if (rc) goto done;
+                field(&a,"M %u %d",(unsigned)part->image,state);
+                continue;
             }
+            field(&a,"B %d",part->fixed);
+            size_t pos = 0;
+            for (size_t k=0; k<part->span_count; k++) {
+                const inf_span *link = part->spans+k;
+                if (link->code) continue;
+                if (link->start<pos) { rc=INF_INVALID; goto done; }
+                substring(&a,part->text+pos,link->start-pos);
+                field(&a,"L %d",link->target+1);
+                substring(&a,part->text+link->start,link->length);
+                pos = link->start+link->length;
+            }
+            push(&a,strdup(part->text+pos));
         }
     }
-    return flush_block(b, &start, &blocks, 0) ? b->text : NULL;
+    rc = a.error;
+    if (!rc) data = inf_export_project(a.n,a.v,&rc);
+done:
+    free(meta.records);
+    clear_fields(&a);
+    *status = rc;
+    return data;
 }

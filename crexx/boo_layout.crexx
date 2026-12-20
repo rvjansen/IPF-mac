@@ -1,0 +1,198 @@
+/* Pass one resolves chapter names and forward aliases. Pass two renders
+   BookManager controls. Input fields are the lines emitted by boo_reader. */
+options levelb
+import rxfnsb
+import data
+arg lines = .string[]
+targets = .StringTreeMap()
+title = ''
+level = .int[]
+label = .string[]
+first = .int[]
+topics = 0
+i = 0
+j = 0
+rc = 0
+line = ''
+key = ''
+hit = ''
+do i = 1 to lines[0]
+  if lines[i] == '#' then do
+    if i = lines[0] then return 1
+    if left(lines[i+1],3) <> '>sh' then return 1
+    topics = topics+1
+    first[topics] = i+1
+    level[topics] = 1
+    label[topics] = upper(substr(lines[i+1],4))
+    rc = targets.put('K'||label[topics],topics)
+    iterate
+  end
+  line = substr(lines[i],2)
+  if topics = 0 then do
+    if left(line,7) == 'ctitle=' then title = substr(line,8)
+    iterate
+  end
+  if left(line,8) == 'cparent ' then do
+    hit = targets.get('K'||upper(substr(line,9)))
+    if hit <> '' then do
+      if hit < topics then level[topics] = level[hit]+1
+    end
+  end
+  else if left(line,2) == 'ST' then do
+    if words(line) > 1 then label[topics] = strip(substr(line,wordindex(line,2)))
+  end
+  else if left(line,2) == 'SR' then rc = targets.put('K'||upper(substr(line,3)),topics)
+end
+if topics = 0 then return 1
+first[topics+1] = lines[0]+2
+say 'D'||title
+nl = d2c(10)
+tab = d2c(9)
+row = ''
+starts = .int[]
+widths = .int[]
+tags = .string[]
+do t = 1 to topics
+  say 'T'||level[t] 0 label[t]
+  pending = 0
+  text = ''
+  spans = ''
+  fixed = 0
+  grid = 0
+  prose = 1
+  bytes = 0
+  do i = first[t] to first[t+1]-1
+    line = ''
+    if i < first[t+1]-1 then line = substr(lines[i],2)
+    /* A new block introduces paragraph spacing and a separate horizontal
+       scrollbar. Keep box drawing together until a real paragraph break. */
+    if line == '' | (bytes > 4096 & grid = 0) then do
+      if text \== '' then do
+        say 'B'||fixed||' '||(prose*(1-fixed)) changestr(nl,text,nl||'>')
+        if spans <> '' then say substr(spans,2)
+      end
+      text = ''
+      spans = ''
+      fixed = 0
+      grid = 0
+      prose = 1
+      bytes = 0
+      if line == '' then do
+        pending = 0
+        iterate
+      end
+    end
+    hit = ''
+    select
+      when left(line,1) == ' ' then row = line
+      when left(line,6) == 'cfont ' | left(line,8) == 'cselect ' then do
+        selecting = left(line,2) == 'cs'
+        do k = 2 to words(line)-2 by 3
+          a = word(line,k)
+          size = word(line,k+1)
+          key = word(line,k+2)
+          if length(a) > 8 | length(size) > 8 then iterate
+          if verify(a,'0123456789') > 0 | verify(size,'0123456789') > 0 then iterate
+          if size = 0 then iterate
+          tag = 'F'||left(key,1)||' '||style(left(key,1))
+          if selecting then do
+            hit = targets.get('K'||upper(key))
+            if hit == '' then leave
+            tag = 'L'||(hit-1)
+          end
+          pending = pending+1
+          starts[pending] = a
+          widths[pending] = size
+          tags[pending] = tag
+          if selecting then leave
+        end
+        iterate
+      end
+      when left(line,6) == 'ctoce ' | left(line,7) == 'cmitem ' then do
+        field = 2
+        indent = 0
+        if left(line,6) == 'ctoce ' then do
+          field = 4
+          if length(word(line,2)) <= 6 & verify(word(line,2),'0123456789') = 0 then indent = min(12,word(line,2))
+        end
+        if words(line) <= field then iterate
+        hit = targets.get('K'||upper(word(line,field)))
+        row = copies('  ',indent)||substr(line,wordindex(line,field)+length(word(line,field))+1)
+      end
+      when left(line,7) == 'citerm ' then do
+        x = pos(tab,line)
+        y = pos(tab,line,x+1)
+        z = pos(tab,line,y+1)
+        if x = 0 | y = 0 | z = 0 then iterate
+        row = substr(line,x+1,y-x-1)
+        if substr(line,y+1,z-y-1) <> '1' then row = '  '||row
+        key = substr(line,z+1)
+        if pos(tab,key) > 0 then key = left(key,pos(tab,key)-1)
+        if key <> '' then hit = targets.get('K'||upper(key))
+      end
+      otherwise iterate
+    end
+    if text \== '' then do
+      text = text||nl
+      bytes = bytes+1
+    end
+    base = length(text)
+    if hit <> '' then spans = spans||nl||'L'||(hit-1)||' '||base||' '||length(row)
+    example = 0
+    do j = 1 to pending
+      width = min(widths[j],length(row)-starts[j])
+      if width <= 0 then iterate
+      spans = spans||nl||tags[j]||' '||(base+starts[j])||' '||width
+      if left(tags[j],2) == 'FE' then example = example+utfSize(substr(row,starts[j]+1,width))
+    end
+    pending = 0
+    body = strip(row,'L')
+    bullet = left(body,1) == '•'
+    if left(line,1) \== ' ' | bullet | body == '' then prose = 0
+    sizeRow = utfSize(row)
+    bytes = bytes+sizeRow
+    if pos(tab,row) > 0 | (bullet = 0 & pos('   ',body) > 0) then fixed = 1
+    if example > 0 & example >= ((sizeRow-length(row)+length(body))*3)/4 then fixed = 1
+    if sizeRow > length(row) then do
+      do j = 1 to length(row)
+        point = c2d(substr(row,j,1))
+        if point >= 9472 & point <= 9599 then do
+          grid = 1
+          fixed = 1
+          leave
+        end
+      end
+    end
+    assembler append text,row
+  end
+end
+rc = targets.free()
+return 0
+
+utfSize: procedure = .int
+  arg row = .string
+  n = length(row)
+  do j = 1 to length(row)
+    point = c2d(substr(row,j,1))
+    if point >= 128 then n = n+1
+    if point >= 2048 then n = n+1
+  end
+  return n
+
+/* Portable font traits: bold, italic, underline, code, heading sizes. */
+style: procedure = .int
+  arg code = .string
+  select
+    when pos(code,'0HI') > 0 then return 32
+    when pos(code,'JKLM') > 0 then return 16
+    when pos(code,'EXA') > 0 then return 8
+    when pos(code,'_4') > 0 then return 4
+    when pos(code,'1CVZ') > 0 then return 2
+    when pos(code,'28BDWPR') > 0 then return 1
+    when pos(code,'39') > 0 then return 3
+    when code == '5' then return 6
+    when code == '6' then return 5
+    when code == '7' then return 7
+    otherwise return 0
+  end
+  return 0
