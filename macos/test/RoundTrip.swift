@@ -28,6 +28,15 @@ import Foundation
             let y = try b.blocks(right) { autoB.append($0) }
             precondition(autoA == autoB, "Automatic links changed in \(name)")
             precondition(x.flatMap(\.links).map(\.target) == y.flatMap(\.links).map(\.target), "Links changed in \(name)")
+            if ProcessInfo.processInfo.environment["INF_STRICT"] == "1" {
+                precondition(x.count == y.count, "Block count changed in \(name)")
+                for (u, v) in zip(x, y) {
+                    precondition(u.text == v.text && u.fixed == v.fixed, "Layout changed in \(name)")
+                    precondition((u.image == nil) == (v.image == nil), "Image moved in \(name)")
+                    precondition(u.links.map(\.target) == v.links.map(\.target) &&
+                                 u.links.map(\.range) == v.links.map(\.range), "Link range changed in \(name)")
+                }
+            }
             linkCount += x.flatMap(\.links).count
             precondition(x.filter(\.fixed).map(\.text) == y.filter(\.fixed).map(\.text), "Fixed text changed in \(name)")
             let textA = x.map(\.text).joined().filter { !$0.isWhitespace }

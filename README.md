@@ -1,135 +1,112 @@
-# ipfc and infviewer for macOS
+# infviewer
 
-Native command-line port of the Open Watcom OS/2 IPF compiler. The baseline
-comes from the ow_daily tree marked change 39044, including banner headers
-from bld/watcom/h. Git history records the original import and macOS changes.
+The [macOS project](macos/README.md) contains the original Swift viewer,
+C++ IPF compiler, C dump utility, tests and licences. Run its documented
+commands from `macos/`. The root Makefile also forwards the standard build
+and test targets.
 
-## Credits
+## Compile a book in pure crexx
 
-**IBM** introduced the Information Presentation Facility (IPF) with OS/2
-1.2. Its compiler produced online books (`.inf`) and help files (`.hlp`).
-See IBM's [OS/2 2.0 Information Presentation Facility Guide and Reference][ipf-guide]
-(March 1992, S10G-6262-00).
-
-[ipf-guide]: https://www.bitsavers.org/pdf/ibm/pc/os2/OS2_2.x/IBM_OS2_2.0_Technical_Library_1992/S10G-6262-00_OS2_2.0_Information_Presentation_Facility_Guide_and_Reference_199203.pdf#page=16
-
-**L.W. Haynes** wrote the original Open Watcom WIPFC compiler, as recorded
-in [AUTHORS](AUTHORS). The macOS version is distributed here as `ipfc`.
-
-**OpenAI Codex** developed the macOS port, the `infviewer.app` reader
-and the `inf2ipf` decompiler in collaboration with the project maintainer.
-
-See [IBM OS/2 manuals](doc/README.md) for the IPF tag reference, compiler
-options and Help Manager documentation.
-
-## Build and use
-
-Install Apple's Command Line Tools, then run these commands from the repository.
+[rxipfc](crexx/compiler/rxipfc.crexx) is a native compiler for IPF sources that writes OS/2 INF and HLP books.
+With `rxc`, `rxas` and `rxforge` on PATH, run
 
 ```sh
-make -j8
-build/bin/ipfc -i test/pos/pos1.ipf build/example.inf
-make check
-make package
+make rxipfc
+macos/build/bin/rxipfc crexx/compiler/test/hello.ipf macos/build/hello.inf
 ```
 
-Extract the archive in build/ and keep bin/ and share/ together. The executable
-finds its resources relative to its own location. Set WIPFC to override the
-resource directory. For a user-local installation run
-`make install PREFIX="$HOME/.local"`.
+The compiler builds independently of the C++ compiler and the viewer.
+See the [compiler notes](crexx/compiler/README.md) for the supported
+IPF subset, format limits and comparison tests.
+
+## Try the crexx reader on macOS
+
+Use Xcode and a matching crexx CMake build with its `bin` on PATH.
+The bridge uses internal VM headers. The build looks up the source tree
+in the CMake cache next to that build's `bin` directory. Override
+`CREXX_SRC` and `CREXX_BIN` if needed. Keep `rxc`, `rxas`, `rxforge`,
+headers and runtime archives from the same build. Rebuild the archive
+after switching crexx versions.
 
 ```sh
-ipfc -i manual.ipf             # creates manual.inf
-ipfc -i manual.ipf book.inf    # explicit output
-ipfc manual.ipf                # creates manual.hlp
-ipfc -i -l de_DE manual.ipf    # German resources
+make crexx-check
+open macos/build/infviewer-crexx.app
 ```
 
-Run from the document directory or set IPFCIMBED and IPFCARTWORK to
-colon-separated directories for includes and images.
+Use `make crexx-viewer` for just the app. The app links the forged
+reader and runtime statically. It needs no separate interpreter or helper. The app uses the same SwiftUI source
+and bundle identifier as the original. Quit the original before testing.
+`make viewer-check` builds and tests the original `macos/build/infviewer.app`
+without requiring crexx. The experimental app uses rxipfc to build its
+sample. The original app uses the C++ compiler. Run `make rxipfc-check`
+to compare compiled books with the reference implementation.
 
-## Recover an OS/2 INF book as IPF
+The crexx check also compares the Swift and crexx readers on the same books,
+including dictionary strings, headings, cell membership, text, fixed-width
+formatting, link ranges, automatic links and image offsets.
 
-In infviewer, open a book and press Shift-Command-E or click Export IPF.
-Choose a parent folder. Finder will reveal the resulting book.ipf inside
-a new project directory. Keep this directory outside build/ when editing
-because make clean removes the build tree.
+## Interface for other native viewers
 
-The command-line exporter is part of the ipfc package. With its bin/
-directory on your PATH, run the following for a CP850 book.
+[reader.crexx](crexx/reader.crexx) decodes the HSP header, global dictionary,
+table of contents and text cells. It reads a binary file by path.
+`rxforge --emit-lib` exports a package descriptor. [inf.c](crexx/inf.c)
+registers that package and the standard library, captures SAY output with
+a context-local callback, and releases the VM before returning the handle.
+The bridge initializes the static decimal provider once per process.
+
+Build a standalone [Swift example](macos/viewer/Example.swift) and
+run it on the generated sample after `make crexx-check`.
 
 ```sh
-inf2ipf manual.inf
-cd manual.recovered
-ipfc -i -l en_US book.ipf
+make crexx-example
+macos/build/inf-example macos/build/infviewer-crexx.app/Contents/Resources/Sample.inf
 ```
 
-An optional second argument specifies a new output directory. Existing
-directories are never replaced. Each project contains UTF-8 book.ipf,
-a README.txt with the suggested compiler command, and any recovered
-bitmap files. Use the profile in that README for the original code page.
-The port supplies en_US437 for older US books. Unrecognized output
-profiles fall back to enUSUTF8, which older readers may not support.
+For a separate native client use `make crexx-library` and link
+`macos/build/libinf.dylib` with [inf.h](crexx/inf.h). The macOS build
+links the runtime into the dylib. Porting the build to another OS will
+require adapting the runtime link flags and library packaging.
 
-This reconstructs headings, hidden topics, resource IDs, paragraphs,
-internal links, automatic panel references, footnotes, basic index entries
-and artwork. Tables and literal examples become fixed-width :xmp. blocks.
-Expect differences in whitespace and styling. Macro definitions, comments,
-original filenames, includes and original table markup are lost in compilation.
-External actions, image-map hotspots, index sort keys and synonym lists are
-omitted. Unsupported images get a placeholder and a note in README.txt.
+Open with `inf_open(path, &status)`, check for NULL and close with
+`inf_close(book)`. Use `inf_topic_count` and zero-based `inf_topic_title`
+and `inf_topic_text`. Copy each returned C string before the next title or
+text call. Strings are in the book's code page from `inf_code_page` (0 and
+65001 mean UTF-8). Plain text omits link metadata and image contents.
+Keep the source file unchanged while using the handle. Use the handle
+on one thread at a time.
 
-Run make check to exercise ten decompile/recompile comparisons. The build/compare
-test executable also accepts an original and a rebuilt INF file.
+## Rich viewer records
 
-## Text and compatibility
+`inf_records(book, &count)` returns a borrowed array of signed 64-bit
+integers valid until close. The SwiftUI viewer uses these for rich layout.
 
-Each input file is decoded in memory as UTF-8 (optional BOM), falling back
-to the selected locale's code page. Set WIPFC_LEGACY=1 to force legacy input
-if the bytes are ambiguous. Output uses the locale's code page. Examples
-include en_US (850), fr_FR (437), and ja_JA (932). Unrepresentable characters
-can cause a conversion error. The experimental enUSUTF8 profile uses code
-page zero. Check reader support before using that profile.
+1. The seven header fields are topic count, topic table offset, cell count,
+   cell table offset, dictionary count, dictionary offset and NLS offset.
+2. Each dictionary entry gives start and exclusive end byte offsets into
+   the original book. The host converts these bytes using the book code page.
+3. Each topic gives heading start and exclusive end, hidden flag, level,
+   cell count and that many zero-based cell IDs.
+4. Each cell gives a sequence of events terminated by zero. Positive values
+   are one-based dictionary IDs resolved through the cell's local dictionary.
 
-The macOS port uses Apple Clang, system iconv, and an anonymous temporary
-file for bitmap data. The Japanese profile omits the unused RemoveNL range
-whose final byte pair is invalid CP932.
+| Event | Meaning | Following integer |
+| --- | --- | --- |
+| -1 | Paragraph | |
+| -2 | Ignored control | |
+| -3 | Toggle automatic spacing | |
+| -4 | Newline | |
+| -5 | Explicit space | |
+| -6 | Close link | |
+| -7 | Open link | Zero-based topic ID |
+| -8 | Automatic link | Zero-based topic ID |
+| -9 / -10 | Begin / end fixed-width text | |
+| -11 | Image | Offset relative to image section |
 
-The checks exercise the ten original positive documents, including pos8a
-via pos8, and the ten diagnostic cases. They use file and Open Watcom's
-ipfcdump to inspect the generated files and extract bitmaps. Additional
-tests compare UTF-8 and OEM inputs. These are structural checks. Rendering
-in an OS/2 viewer and Intel Mac execution remain unverified.
+Open status 1 indicates invalid or unreadable data, 2 a resource limit
+(including eight million tokens per book), and 3 a runtime failure.
 
-## License
-
-See COPYING and AUTHORS. Any use, including reproduction, modification or
-distribution, constitutes acceptance of the Sybase Open Watcom Public
-License 1.0. If you do not accept all its terms, do not use the code.
-
-## infviewer for macOS
-
-Run `make viewer-check` with Xcode's Swift compiler to build the SwiftUI
-viewer and check its decoder. The app targets macOS 13 or later on the build
-machine's architecture. Launch it from Finder or run
-`open "build/infviewer.app"` in Terminal. The standalone, ad hoc signed
-archive is `build/infviewer.zip`.
-
-The app opens a four-topic sample book. Click + or − beside a chapter
-to expand or collapse its subtopics. Expand all and Collapse all apply
-to the whole book. Search includes headings and text inside folded chapters.
-Clearing the filter reveals the selected topic. Press Command-O to select an OS/2
-INF file. Use Command-[ and Command-] to
-move between topics. Tables, examples and diagrams marked as monospaced
-use a fixed-width font automatically and scroll horizontally. The toolbar
-font toggle extends fixed-width text to the whole topic.
-
-Press Command-F to search across the book. Search results include a short
-excerpt, and the reader highlights matches. Press Return to select the
-first result. Click an underlined cross-reference or footnote to follow it.
-Use the curved back arrow or Command-Left to return.
-
-The viewer displays raw and LZW-compressed OS/2 core bitmaps at 1, 4, 8
-and 24 bits per pixel. Wide images scroll horizontally. Image-map hotspots,
-external book links, executable actions and Windows installer INF files
-are unsupported.
+The [Swift adapter](macos/viewer/Crexx.swift) caches cell events so search
+and navigation can reuse them. Swift still handles code pages, spacing,
+block layout, image decoding, search and export. The prototype reads all
+cells synchronously at open time, including unused ones. Large books can
+take longer to open and require more memory than the original lazy reader.

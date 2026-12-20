@@ -1,0 +1,125 @@
+/* HSP book -> dictionary spans, topic records and decoded cell events.
+   All positions are zero-based byte offsets into the original book. */
+options levelb
+import rxfnsb
+arg args = .string[]
+h = readbinary(args[1])
+n = binlength(h)
+if n < 155 then return 1
+if octet(h,0) <> 72 | octet(h,1) <> 83 | octet(h,2) <> 80 then return 1
+topics = u16(h,8)
+table = u32(h,18)
+cells = u16(h,62)
+ct = u32(h,64)
+wc = u16(h,72)
+p = u32(h,74)
+if topics = 0 | table+4*topics > n | ct+4*cells > n then return 1
+say topics table cells ct wc p u32(h,83)
+do wi = 1 to wc
+  if p >= n then return 1
+  width = octet(h,p)
+  if width = 0 | p+width > n then return 1
+  say (p+1) (p+width)
+  p = p+width
+end
+
+do i = 0 to topics-1
+  p = u32(h,table+4*i)
+  if p+3 > n then return 1
+  limit = p+octet(h,p)
+  flags = octet(h,p+1)
+  count = octet(h,p+2)
+  p = p+3
+  if flags % 64 >= 32 then do
+    if p+2 > n then return 1
+    ext = u16(h,p)
+    p = p+2
+    if ext % 2 = 1 then p = p+5
+    if ext % 4 >= 2 then p = p+5
+    if ext % 16 >= 8 then p = p+2
+    if ext % 2048 >= 1024 then p = p+2
+    if ext % 128 >= 64 then p = p+2
+  end
+  if p+2*count > limit | limit > n then return 1
+  hidden = 0
+  if flags % 128 >= 64 then hidden = 1
+  level = flags % 16
+  say (p+2*count) limit hidden level count
+  do j = 1 to count
+    idx = u16(h,p)
+    if idx >= cells then return 1
+    say idx
+    p = p+2
+  end
+end
+
+/* Positive events are one-based dictionary IDs. Decode each cell once. */
+budget = 8000000
+do ci = 0 to cells-1
+  cell = u32(h,ct+4*ci)
+  if cell+8 > n then return 1
+  dict = u32(h,cell+1)
+  localCount = octet(h,cell+5)
+  p = cell+8
+  cellEnd = p+u16(h,cell+6)
+  if cellEnd > n then return 1
+  do while p < cellEnd
+    budget = budget-1
+    if budget < 0 then return 2
+    t = octet(h,p)
+    p = p+1
+    if t < 250 then do
+      if t >= localCount | dict+2*t+2 > n then return 1
+      id = u16(h,dict+2*t)
+      if id >= wc then return 1
+      say id+1
+    end
+    else if t < 255 then say 249-t
+    else do
+      if p+2 > cellEnd then return 1
+      size = octet(h,p)
+      if size < 2 | p+size > cellEnd then return 1
+      k = octet(h,p+1)
+      select
+        when k = 5 | k = 7 then do
+          say -6
+          if size >= 4 then do
+            dest = u16(h,p+2)
+            if dest < topics then do
+              op = -7
+              if k = 5 & size >= 5 then do
+                if octet(h,p+4) % 128 >= 64 then op = -8
+              end
+              say op dest
+            end
+          end
+        end
+        when k = 8 | k = 24 then say -6
+        when k = 11 then say -9
+        when k = 12 then say -10
+        when k = 14 then do
+          if size < 7 then return 1
+          say (-11) u32(h,p+3)
+        end
+        when k = 15 & size >= 8 then do
+          if octet(h,p+2) = 0 then say (-11) u32(h,p+4)
+        end
+        otherwise nop
+      end
+      p = p+size
+    end
+  end
+  say 0
+end
+return 0
+
+octet: procedure = .int
+  arg h = .binary, pos = .int
+  return binbyte(h,pos+1)
+u16: procedure = .int
+  arg h = .binary, pos = .int
+  return octet(h,pos) + 256 * octet(h,pos+1)
+
+u32: procedure = .int
+  arg h = .binary, pos = .int
+  return u16(h,pos) + 65536 * u16(h,pos+2)

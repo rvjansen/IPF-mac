@@ -1,4 +1,5 @@
-/* Modified for native macOS support on 2026-12-18.
+/* Fixed synonym token advance on 2026-12-20.
+Modified for native macOS support on 2026-12-18.
 Portions Copyright (c) 1983-2002 Sybase, Inc.  All Rights Reserved.
 
 This file contains Original Code and/or Modifications of Original Code as
@@ -92,6 +93,7 @@ Lexer::Token ISyn::parse( Lexer* lexer )
                 throw FatalError( ERR_T_CONV );
             std::string txt( buffer );
             syn->add( txt );
+            tok = document->getNextToken();
         }
         else if( tok == Lexer::WHITESPACE )
             tok = document->getNextToken();

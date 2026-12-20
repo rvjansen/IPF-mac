@@ -11,7 +11,30 @@ import Foundation
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
             let book = try Book(url: url)
+            if ProcessInfo.processInfo.environment["INF_SNAPSHOT"] == "1" {
+                print(book.title.debugDescription, book.codePage, book.words.debugDescription)
+                for topic in book.topics {
+                    print(topic.title.debugDescription, topic.hidden, topic.level, topic.cells)
+                    var automatic = [Int]()
+                    let blocks = try book.blocks(topic, onAutoLink: { automatic.append($0) })
+                    for block in blocks {
+                        print(block.text.debugDescription, block.fixed, block.image ?? -1)
+                        for link in block.links { print(link.target, link.range) }
+                    }
+                    print(automatic)
+                }
+            }
+            #if CREXX_VIEWER
+            let b = book.bytes
+            let expected = try [b.word(8), b.offset(18), b.word(62), b.offset(64),
+                                b.word(72), b.offset(74), b.offset(83)]
+            let actual = book.fields
+            precondition(actual == expected)
+            #endif
             let pages = try book.topics.map { try book.text($0) }
+            #if CREXX_VIEWER
+            try checkNativeAPI(url, book, pages)
+            #endif
             count += pages.count
             var images = Set<Int>()
             var destinations = [Int]()
@@ -79,3 +102,23 @@ import Foundation
         print("Decoded \(count) topics across \(CommandLine.arguments.count - 1) books.")
     }
 }
+
+#if CREXX_VIEWER
+private func checkNativeAPI(_ url: URL, _ book: Book, _ pages: [String]) throws {
+    var status: Int32 = 0
+    guard let handle = inf_open(url.path, &status) else { throw Book.Failure.malformed }
+    defer { inf_close(handle) }
+    precondition(status == 0 && inf_topic_count(handle) == pages.count)
+    precondition(inf_code_page(handle) == book.codePage)
+    func decode(_ pointer: UnsafePointer<CChar>?) -> String? {
+        guard let pointer else { return nil }
+        return String(cString: pointer, encoding: book.sourceEncoding)
+    }
+    for i in pages.indices {
+        precondition(decode(inf_topic_title(handle, i)) == book.topics[i].title, "Title \(i) in \(url)")
+        precondition(decode(inf_topic_text(handle, i)) == pages[i], "Text \(i) in \(url)")
+    }
+    precondition(inf_topic_title(handle, pages.count) == nil)
+    precondition(inf_topic_text(handle, pages.count) == nil)
+}
+#endif

@@ -13,7 +13,7 @@ struct Book {
     let codePage: Int
     let sourceEncoding: String.Encoding
     let bytes: Bytes
-    private let words: [String]
+    let words: [String]
     private let cellTable: Int
     private let cellCount: Int
 
@@ -43,12 +43,32 @@ struct Book {
         }
     }
 
+    #if CREXX_VIEWER
+    let fields: [Int]
+    private let decodedCells: [[Event]]
+    #endif
+
     init(url: URL) throws {
         let b = Bytes(data: try Data(contentsOf: url, options: .mappedIfSafe))
-        guard b.data.count >= 155, b.data.prefix(3) == Data("HSP".utf8),
-              try b.word(8) > 0 else { throw Failure.malformed }
         bytes = b
-        let nls = try b.offset(83)
+        guard b.data.count >= 155 else { throw Failure.malformed }
+        #if CREXX_VIEWER
+        let records = try Records(url)
+        let fields = try (0..<7).map { _ in try records.next() }
+        self.fields = fields
+        guard (1...65535).contains(fields[0]), fields[2] <= 65535, fields[4] <= 65535
+        else { throw Failure.malformed }
+        let topicCount = records.topicCount
+        cellCount = fields[2]
+        cellTable = fields[3]
+        let wordCount = fields[4], nls = fields[6]
+        #else
+        let topicCount = try b.word(8), table = try b.offset(18)
+        guard b.data.prefix(3) == Data("HSP".utf8), topicCount > 0 else { throw Failure.malformed }
+        cellCount = try b.word(62)
+        cellTable = try b.offset(64)
+        let wordCount = try b.word(72), dictionaryOffset = try b.offset(74), nls = try b.offset(83)
+        #endif
         let page = try nls == 0 ? 850 : b.word(nls + 8)
         var encoding = String.Encoding.utf8
         if page != 0 && page != 65001 {
@@ -65,20 +85,39 @@ struct Book {
         }
         let name = try decode(107, 155)
         title = name.isEmpty ? url.lastPathComponent : name
-        cellCount = try b.word(62)
-        cellTable = try b.offset(64)
         var dictionary = [String]()
-        var p = try b.offset(74)
-        for _ in 0..<(try b.word(72)) {
+        #if CREXX_VIEWER
+        for _ in 0..<wordCount {
+            let start = try records.next()
+            dictionary.append(try decode(start, records.next()))
+        }
+        words = dictionary
+        var list = [Topic]()
+        for i in 0..<topicCount {
+            let start = try records.next()
+            let heading = try decode(start, records.next())
+            let hidden = try records.next(0...1) == 1
+            let level = try records.next(0...15)
+            let count = try records.next(0...255)
+            let cells = try (0..<count).map { _ in try records.next() }
+            list.append(Topic(title: heading.isEmpty ? "Topic \(i+1)" : heading,
+                              hidden: hidden, level: level, cells: cells))
+        }
+        decodedCells = try (0..<cellCount).map { _ in
+            try Self.readCell(records, words: wordCount, topics: topicCount)
+        }
+        try records.finish()
+        #else
+        var p = dictionaryOffset
+        for _ in 0..<wordCount {
             let length = try b.byte(p)
             dictionary.append(try decode(p + 1, p + length))
             p += length
         }
         words = dictionary
 
-        let table = try b.offset(18)
         var list = [Topic]()
-        for i in 0..<(try b.word(8)) {
+        for i in 0..<topicCount {
             let start = try b.offset(table + i * 4)
             let end = try start + b.byte(start)
             let flags = try b.byte(start + 1)
@@ -97,6 +136,7 @@ struct Book {
             list.append(Topic(title: heading.isEmpty ? "Topic \(i+1)" : heading,
                               hidden: flags & 64 != 0, level: flags & 15, cells: cells))
         }
+        #endif
         topics = list
     }
 
@@ -172,10 +212,49 @@ struct Book {
             pendingSpace = false
         }
         var budget = 8_000_000
+        func appendWord(_ id: Int) {
+            if pendingSpace {
+                if target != nil && linkStart == result.utf8.count { linkStart += 1 }
+                result += " "
+            }
+            result += words[id]
+            budget -= words[id].utf8.count
+            // Tables and examples encode their own spaces in dictionary words.
+            pendingSpace = spacing && !fixed
+        }
         for index in topic.cells {
             // Each cell has its own dictionary and starts with automatic spacing.
             spacing = true
             guard index < cellCount else { throw Failure.malformed }
+            #if CREXX_VIEWER
+            for event in decodedCells[index] {
+                budget -= 1
+                guard budget > 0 else { throw Failure.tooLarge }
+                switch event {
+                case .word(let id): appendWord(id)
+                case .paragraph, .newline:
+                    spacing = true
+                    if case .paragraph = event { result += "\n" }
+                    result += "\n"
+                    pendingSpace = false
+                case .toggle: if !fixed { spacing.toggle() }
+                case .space:
+                    result += pendingSpace ? "  " : " "
+                    pendingSpace = false
+                case .close: closeLink()
+                case .link(let destination):
+                    target = destination
+                    linkStart = result.utf8.count
+                case .auto(let destination): onAutoLink(destination)
+                case .fixed(let value):
+                    flush()
+                    fixed = value
+                case .image(let offset):
+                    flush()
+                    blocks.append(Block(text: "", fixed: false, links: [], image: offset))
+                }
+            }
+            #else
             let cell = try bytes.offset(cellTable + index * 4)
             let local = try bytes.offset(cell + 1)
             let count = try bytes.byte(cell + 5)
@@ -235,16 +314,10 @@ struct Book {
                     guard token < count else { throw Failure.malformed }
                     let id = try bytes.word(local + token * 2)
                     guard words.indices.contains(id) else { throw Failure.malformed }
-                    if pendingSpace {
-                        if target != nil && linkStart == result.utf8.count { linkStart += 1 }
-                        result += " "
-                    }
-                    result += words[id]
-                    budget -= words[id].utf8.count
-                    // Tables and examples encode their own spaces in dictionary words.
-                    pendingSpace = spacing && !fixed
+                    appendWord(id)
                 }
             }
+            #endif
         }
         flush()
         return blocks
