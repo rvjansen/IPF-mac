@@ -1,6 +1,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private extension View {
+    @ViewBuilder
+    func onValueChange<Value: Equatable>(of value: Value, perform action: @escaping (Value) -> Void) -> some View {
+        if #available(macOS 14, *) {
+            onChange(of: value) { _, newValue in action(newValue) }
+        } else {
+            onChange(of: value, perform: action)
+        }
+    }
+}
+
 @main
 struct Reader: App {
     var body: some Scene {
@@ -180,10 +191,10 @@ struct Library: View {
                             }
                         }
                     }
-                    .onChange(of: session.selection) { index in
+                    .onValueChange(of: session.selection) { index in
                         if let index { proxy.scrollTo(index) }
                     }
-                    .onChange(of: session.query) { query in
+                    .onValueChange(of: session.query) { query in
                         if query.isEmpty, let i = session.selection {
                             session.navigate(to: i)
                             DispatchQueue.main.async { proxy.scrollTo(i) }
