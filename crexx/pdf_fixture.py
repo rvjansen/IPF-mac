@@ -11,7 +11,7 @@ def stream(data, compressed=False):
     return b"<< " + filters + b"/Length %d >>\nstream\n" % len(data) + data + b"\nendstream"
 
 
-def write_pdf(path, trailer=b"", kids=b"4 0 R 3 0 R", graphics=None, xref_stream=False):
+def write_pdf(path, trailer=b"", kids=b"4 0 R 3 0 R", graphics=None, xref_stream=False, blank=False):
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>",
         b"<< /Type /Pages /Count 2 /MediaBox [0 0 300 400] /Kids [" + kids +
@@ -25,6 +25,8 @@ def write_pdf(path, trailer=b"", kids=b"4 0 R 3 0 R", graphics=None, xref_stream
         b"<< /Title (Next chapter) /Parent 8 0 R /Dest [3 0 R /Fit] >>",
         b"<< /Type /Annot /Subtype /Link /Rect [20 290 160 320] /Dest [3 0 R /Fit] >>",
     ]
+    if blank:
+        objects[4] = objects[5] = stream(b"10 10 50 50 re f")
     doc = bytearray(b"%PDF-1.7\n" if xref_stream else b"%PDF-1.4\n")
     offsets = []
     for i, body in enumerate(objects, 1):
@@ -51,6 +53,7 @@ def write_pdf(path, trailer=b"", kids=b"4 0 R 3 0 R", graphics=None, xref_stream
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     write_pdf(folder / "pages.pdf")
+    write_pdf(folder / "no-text.pdf", blank=True)
     write_pdf(folder / "xref.pdf", xref_stream=True,
               graphics=b"BT /F1 12 Tf 25 300 Td (Language Reference) Tj ET")
     write_pdf(folder / "vector.pdf", graphics=(

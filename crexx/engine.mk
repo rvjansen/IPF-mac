@@ -1,6 +1,6 @@
 # Included from the repository root. No Swift compiler is needed here.
 BUILD ?= macos/build
-MODULES = inf_reader boo_reader inf_layout boo_layout pdf_reader bitmap inf2ipf
+MODULES = inf_reader boo_reader inf_layout boo_layout pdf_reader bitmap inf2ipf markdown
 PACKAGES = $(addprefix $(BUILD)/lib,$(addsuffix .a,$(MODULES)))
 $(BUILD)/libboo_layout.a: EXTRA_MODULES = "$(abspath $(CREXX_BIN))/classlib.rxbin"
 $(BUILD)/libboo_layout.a: $(CREXX_BIN)/classlib.rxbin
@@ -28,9 +28,18 @@ $(BUILD)/bin/inf2ipf: crexx/cli.c $(BUILD)/libinf.a
 	mkdir -p $(BUILD)/bin
 	$(CC) -O2 $^ $(RUNTIME) -o $@
 
-.PHONY: inf2ipf engine
+ifeq ($(shell uname -s),Darwin)
+MD_NATIVE = macos/pdf_text.m
+MD_FLAGS = -fobjc-arc -framework PDFKit -framework Foundation
+endif
+$(BUILD)/bin/book2md: crexx/book2md.c $(MD_NATIVE) $(BUILD)/libinf.a
+	mkdir -p $(BUILD)/bin
+	$(CC) -O2 $(MD_FLAGS) $^ $(RUNTIME) -o $@
+
+.PHONY: inf2ipf engine book2md
+book2md: $(BUILD)/bin/book2md
 inf2ipf: $(BUILD)/bin/inf2ipf
-engine: inf2ipf rxipfc
+engine: inf2ipf book2md rxipfc
 
 $(BUILD)/engine-test: crexx/check.c $(BUILD)/libinf.a
 	$(CC) -O2 $^ $(RUNTIME) -o $@
@@ -40,3 +49,4 @@ engine-check: engine $(BUILD)/engine-test
 	python3 crexx/pdf_fixture.py $(BUILD)
 	$(BUILD)/engine-test $(BUILD)/pages.pdf $(BUILD)/cycle.pdf $(BUILD)/encrypted.pdf $(BUILD)/vector.pdf
 	python3 crexx/test_export.py $(BUILD)/bin
+	python3 crexx/test_markdown.py $(BUILD)/bin

@@ -1,7 +1,7 @@
 # infviewer and rxipfc for macOS
 
 See the [build requirements](../README.md) and [compiler guide](../crexx/compiler/README.md).
-From this directory, run `make` to build the viewer, rxipfc and inf2ipf.
+From this directory, run `make` to build the viewer, rxipfc, inf2ipf and book2md.
 Use `make tools` for just the command-line tools, `make viewer` for the app,
 or `make check` for the regression suite.
 `make install` installs the command-line tools under PREFIX (default /usr/local).
@@ -25,9 +25,16 @@ and the `inf2ipf` decompiler in collaboration with the project maintainer.
 See [IBM OS/2 manuals](doc/README.md) for the IPF tag reference, compiler
 options and Help Manager documentation.
 
+## Export Markdown
+
+Choose **Export → Export Markdown…** (Shift-Command-M) to save the whole
+book as UTF-8 text with headings and tables. Run `book2md manual.inf` for
+the same export from Terminal. See the [Markdown export guide](../README.md#export-text-and-tables-as-markdown)
+for BookManager and searchable PDFs.
+
 ## Recover an OS/2 INF book as IPF
 
-In infviewer, open a book and press Shift-Command-E or click Export IPF.
+In infviewer, open a book and press Shift-Command-E or choose Export → Export IPF….
 Choose a parent folder. Finder will reveal the resulting book.ipf inside
 a new project directory. Keep this directory outside build/ when editing
 because make clean removes the build tree.

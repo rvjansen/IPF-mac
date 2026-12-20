@@ -20,9 +20,10 @@ final class Book {
     }
 
     enum Failure: LocalizedError {
-        case malformed, tooLarge, export, unsupportedPDF
+        case malformed, tooLarge, export, unsupportedPDF, markdown
         var errorDescription: String? {
             switch self {
+            case .markdown: return "Could not export Markdown. Scanned PDFs need a searchable OCR text layer."
             case .unsupportedPDF: return "This PDF could not be opened. Check whether it is damaged or requires a password."
             case .malformed: return "This file is incomplete or uses an unsupported book format."
             case .tooLarge: return "This book or topic exceeds the viewer's size limit."
@@ -141,6 +142,31 @@ final class Book {
             return Block(text: String(cString: part.text), fixed: part.fixed != 0, links: links,
                          image: part.image < 0 ? nil : Int(part.image), fonts: fonts, reflow: part.reflow != 0)
         }
+    }
+
+    @MainActor func markdown() async throws -> Data {
+        if let pdf = nativePDF {
+            var pages = [UnsafePointer<CChar>?]()
+            defer { for page in pages { free(UnsafeMutablePointer(mutating: page)) } }
+            var bytes = 0
+            for i in 0..<pdf.pageCount {
+                if i % 8 == 0 { await Task.yield() }
+                let text = pdf.page(at: i)?.string ?? ""
+                bytes += text.utf8.count
+                guard bytes <= 64 * 1024 * 1024, let copy = strdup(text) else { throw Failure.tooLarge }
+                pages.append(UnsafePointer(copy))
+            }
+            return try Self.markdownData(inf_markdown_pages(pages, pages.count))
+        }
+        return try await Task.detached(priority: .userInitiated) { [self] in
+            guard let handle else { throw Failure.markdown }
+            return try withExtendedLifetime(self) { try Self.markdownData(inf_markdown(handle)) }
+        }.value
+    }
+
+    private static func markdownData(_ buffer: UnsafeMutablePointer<CChar>?) throws -> Data {
+        guard let buffer else { throw Failure.markdown }
+        return Data(bytesNoCopy: buffer, count: strlen(buffer), deallocator: .free)
     }
 
     func recover(to folder: URL) throws {

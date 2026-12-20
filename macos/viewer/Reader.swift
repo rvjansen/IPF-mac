@@ -138,6 +138,26 @@ struct Library: View {
         .padding(.vertical, 3)
     }
 
+    private func exportMarkdown() {
+        guard let book = session.book else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = session.projectName + ".md"
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.prompt = "Export Markdown"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        session.exporting = true
+        Task { @MainActor in
+            defer { session.exporting = false }
+            do {
+                let data = try await book.markdown()
+                try data.write(to: url, options: .atomic)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                session.error = error.localizedDescription
+            }
+        }
+    }
+
     private func exportSource() {
         guard let book = session.book else { return }
         let panel = NSOpenPanel()
@@ -281,12 +301,17 @@ struct Library: View {
             } label: {
                 Label("Back to Reference", systemImage: "arrow.uturn.backward")
             }.disabled(session.history.isEmpty).keyboardShortcut(.leftArrow)
-            Button(action: exportSource) {
-                Label("Export IPF", systemImage: "square.and.arrow.up")
+            Menu {
+                Button("Export Markdown…", action: exportMarkdown)
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                Button("Export IPF…", action: exportSource)
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(session.book?.isBookManager != false || session.pdf != nil)
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
             }
-            .help("Export editable IPF and bitmaps")
-            .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(session.book?.isBookManager != false || session.pdf != nil || session.exporting)
+            .help("Export Markdown or an editable IPF project")
+            .disabled(session.book == nil || session.exporting)
             Button(action: open) { Label("Open Book", systemImage: "folder") }
                 .keyboardShortcut("o")
             Button { session.navigate(to: (session.selection ?? 0) - 1) } label: {

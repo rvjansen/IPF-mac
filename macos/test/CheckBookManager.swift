@@ -34,6 +34,9 @@ import Foundation
                 precondition(empty == ["Part 3. Appendixes"])
             }
             if url.lastPathComponent.uppercased() == "ELBPRX04.BOO" {
+                let markdown = String(decoding: try await book.markdown(), as: UTF8.self)
+                precondition(markdown.contains("| Element | Page | Description |"))
+                precondition(markdown.contains("| / | 3.3.8 | compute the integer quotient of two rational numbers |"))
                 let blocks = try book.topics.flatMap { try book.blocks($0) }
                 let tables = blocks.filter { $0.text.contains("│ fl_to_int ") }
                 precondition(tables.count == 3)

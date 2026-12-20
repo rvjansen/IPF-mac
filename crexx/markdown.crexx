@@ -1,0 +1,119 @@
+/* Alternating kind and UTF-8 text fields. Hn headings, F fixed text,
+   P paragraphs, D PDF text. Images are omitted by the caller. */
+options levelb
+import rxfnsb
+arg fields = .string[]
+nl = d2c(10)
+do i = 1 to fields[0] by 2
+  kind = fields[i]
+  text = changestr(d2c(13)||nl,fields[i+1],nl)
+  text = changestr(d2c(13),text,nl)
+  text = strip(text,'B',nl)
+  if text == '' then iterate
+  if left(kind,1) == 'H' then do
+    depth = 0
+    depth = substr(kind,2)
+    say copies('#',min(6,max(1,depth))) escape(space(changestr(nl,text,' ')))
+    say ''
+    iterate
+  end
+  table = ''
+  if pos('│',text) > 0 | pos(d2c(9),text) > 0 | pos('|',text) > 0 then table = grid(text)
+  if table <> '' then say table
+  else if kind == 'F' | pos('│',text) > 0 then do
+    fence = '```'
+    do while pos(fence,text) > 0
+      fence = fence||'`'
+    end
+    say fence
+    say text
+    say fence
+  end
+  else say escape(text)
+  say ''
+end
+return 0
+
+escape: procedure = .string
+  arg text = .string
+  slash = d2c(92)
+  text = changestr(slash,text,slash||slash)
+  text = changestr('&',text,'&amp;')
+  text = changestr('<',text,'&lt;')
+  marks = '*_`[]|'
+  k = 0
+  mark = ''
+  do k = 1 to length(marks)
+    mark = substr(marks,k,1)
+    if pos(mark,text) > 0 then text = changestr(mark,text,slash||mark)
+  end
+  nl = d2c(10)
+  text = nl||text
+  do k = 1 to 5
+    mark = substr('#>+-!',k,1)
+    text = changestr(nl||mark,text,nl||slash||mark)
+  end
+  return substr(text,2)
+
+/* Validate the entire grid before emitting any rows. Ruled tables
+   may have wrapped cells between horizontal separators. */
+grid: procedure = .string
+  arg text = .string
+  nl = d2c(10)
+  tab = d2c(9)
+  delim = '|'
+  if pos(tab,text) > 0 then delim = tab
+  if pos('│',text) > 0 then delim = '│'
+  ruled = pos('├',text) > 0
+  cells = .string[]
+  columns = 0
+  result = ''
+  rows = 0
+  pending = 0
+  start = 1
+  text = text||nl
+  do while start <= length(text)+1
+    stop = pos(nl,text,start)
+    line = ''
+    if stop > 0 then line = strip(substr(text,start,stop-start))
+    start = stop+1
+    boundary = line == '' | (delim <> tab & verify(line,'┌┬┐├┼┤└┴┘─+|-: ') = 0)
+    if boundary | ruled = 0 then do
+      if pending then do
+        row = '|'
+        do j = 1 to columns
+          row = row||' '||escape(cells[j])||' |'
+          cells[j] = ''
+        end
+        if rows > 0 then row = nl||row
+        assembler append result,row
+        if rows = 0 then result = result||nl||'|'||copies(' --- |',columns)
+        rows = rows+1
+        pending = 0
+      end
+      if stop = 0 then leave
+      if boundary then iterate
+    end
+    if delim <> tab then do
+      if left(line,1) <> delim | right(line,1) <> delim then return ''
+      line = substr(line,2)
+    end
+    else line = line||delim
+    count = 0
+    at = 1
+    do while at <= length(line)
+      last = pos(delim,line,at)
+      if last = 0 | count >= 64 then return ''
+      count = count+1
+      value = strip(substr(line,at,last-at))
+      if pending & count > columns then return ''
+      if pending then value = strip(cells[count]||' '||value)
+      cells[count] = value
+      at = last+1
+    end
+    if count < 2 | (columns <> 0 & count <> columns) then return ''
+    columns = count
+    pending = 1
+  end
+  if rows < 2 then return ''
+  return result

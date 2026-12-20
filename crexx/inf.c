@@ -692,3 +692,47 @@ done:
     *status = rc;
     return data;
 }
+
+extern const rxvm_forge_package_v1 rxforge_pkg_markdown;
+
+static char *render_markdown(fields *a) {
+    inf_book out = {0};
+    int failed = a->error || !a->n || run_module(&out,&rxforge_pkg_markdown,a->n,a->v);
+    clear_fields(a);
+    if (failed) { free(out.text); return NULL; }
+    return out.text;
+}
+
+static void markdown_page(fields *a, size_t index, const char *text) {
+    if (!text || !text[strspn(text," \r\n\t")]) return;
+    field(a,"H1");
+    field(a,"Page %zu",index+1);
+    field(a,"D");
+    push(a,strdup(text));
+}
+
+char *inf_markdown_pages(const char *const *pages, size_t count) {
+    fields a = {0};
+    for (size_t i=0; i<count && !a.error; i++) markdown_page(&a,i,pages[i]);
+    return render_markdown(&a);
+}
+
+char *inf_markdown(const inf_book *book) {
+    fields a = {0};
+    for (size_t i=0; i<book->total && !a.error; i++) {
+        const inf_page *p = &book->pages[i];
+        if (book->pdf) {
+            markdown_page(&a,i,p->text);
+            continue;
+        }
+        field(&a,"H%d",p->level);
+        push(&a,strdup(p->title));
+        for (size_t j=0; j<p->block_count; j++) {
+            const inf_block *b = &p->blocks[j];
+            if (b->image >= 0 || !*b->text) continue;
+            field(&a,b->fixed ? "F" : "P");
+            push(&a,strdup(b->text));
+        }
+    }
+    return render_markdown(&a);
+}

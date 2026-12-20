@@ -18,9 +18,9 @@
 PREFIX ?= /usr/local
 .PHONY: all tools clean install package check
 all: tools viewer
-tools: build/bin/rxipfc build/bin/inf2ipf
-build/bin/inf2ipf: build/libinf.a
-build/bin/inf2ipf build/bin/rxipfc build/libinf.a: FORCE
+tools: build/bin/rxipfc build/bin/inf2ipf build/bin/book2md
+build/bin/inf2ipf build/bin/book2md: build/libinf.a
+build/bin/inf2ipf build/bin/book2md build/bin/rxipfc build/libinf.a: FORCE
 	$(MAKE) -C .. macos/$@
 .PHONY: FORCE
 FORCE:
@@ -30,7 +30,7 @@ check:
 	$(MAKE) -C .. check
 install: tools
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin" "$(DESTDIR)$(PREFIX)/share/rxipfc"
-	install -m 755 build/bin/rxipfc build/bin/inf2ipf "$(DESTDIR)$(PREFIX)/bin/"
+	install -m 755 build/bin/rxipfc build/bin/inf2ipf build/bin/book2md "$(DESTDIR)$(PREFIX)/bin/"
 	cp COPYING AUTHORS README.md "$(DESTDIR)$(PREFIX)/share/rxipfc/"
 package: check
 	$(MAKE) install DESTDIR="$(CURDIR)/build/stage" PREFIX=/rxipfc

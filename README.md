@@ -4,7 +4,7 @@ The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
 and IBM BookManager books, with experimental PDF support. Run the following
 commands from the repository root.
 
-On macOS, run `make` to build the viewer and both command-line tools.
+On macOS, run `make` to build the viewer and all three command-line tools.
 Launch the app with `open macos/build/infviewer.app`.
 
 ## Compile a book in pure crexx
@@ -24,7 +24,7 @@ IPF subset, format limits and comparison tests.
 ## Build the engine without Swift
 
 The shared engine provides the readers, layout, search, bitmap decoding
-and IPF export. Build it with a C compiler, Make and a matching cREXX
+and IPF and Markdown export. Build it with a C compiler, Make and a matching cREXX
 CMake build and zlib development files. Put its `bin` on PATH. The bridge looks for internal VM
 headers using the adjacent CMake cache. Override `CREXX_SRC` and
 `CREXX_BIN` if needed. Keep `rxc`, `rxas`, `rxforge`, headers and runtime
@@ -36,7 +36,7 @@ make engine BUILD=build
 make engine-check BUILD=build
 ```
 
-This produces `build/libinf.a`, `build/bin/inf2ipf` and `build/bin/rxipfc`.
+This produces `build/libinf.a`, `build/bin/book2md`, `build/bin/inf2ipf` and `build/bin/rxipfc`.
 Omit `BUILD` to use the viewer's default directory, `macos/build`.
 The engine checks use Python 3 and a C client. They exercise Unicode
 search, automatic links, footnotes, compressed artwork, export and
@@ -58,6 +58,33 @@ reader tests. The aliases `make crexx-viewer` and `make crexx-check` are
 also available. The app links the reader and runtime statically and uses
 rxipfc to build its sample. Run `make check` for compiler comparisons,
 reader tests, bitmap extraction and export round trips.
+
+## Export text and tables as Markdown
+
+In infviewer, choose **Export → Export Markdown…** or press Shift-Command-M.
+The standalone tool uses the same [cREXX formatter](crexx/markdown.crexx).
+
+```sh
+make book2md
+macos/build/bin/book2md manual.inf
+macos/build/bin/book2md reference.boo reference.md
+macos/build/bin/book2md searchable.pdf -
+```
+
+With no output argument, the tool creates a sibling file with the extension
+`.md`. It refuses to overwrite an existing file. Pass `-` for standard output.
+
+INF and BookManager headings retain their depth up to six levels. Regular
+boxed, pipe-delimited and tab-separated tables become Markdown tables with
+the first row as the header. Fixed-width examples and irregular grids
+remain in fenced blocks. The exporter omits embedded artwork and keeps link
+text. It writes UTF-8 and limits input fields and output to 64 MiB each.
+
+PDF export uses existing text or OCR layers, with page numbers as headings.
+It skips pages without text and fails if the entire PDF has no extractable
+text. It does not perform OCR. Reading order and table boundaries depend on
+the text layer. On macOS, the viewer and CLI can also use the built-in
+PDFKit reader for PDFs the portable reader cannot open.
 
 ## Recover an INF or HLP book as IPF
 

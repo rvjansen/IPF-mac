@@ -7,7 +7,10 @@ import PDFKit
             let book = try Book(url: url)
             guard let doc = GraphicsDocument.open(url, book: book) else { throw Book.Failure.malformed }
             precondition(book.isPDF && doc.pageCount == book.topics.count)
+            let markdown = String(decoding: try await book.markdown(), as: UTF8.self)
+            precondition(markdown.contains("# Page "))
             guard let handle = book.handle else {
+                precondition(markdown.localizedCaseInsensitiveContains("language reference"))
                 precondition(doc === book.nativePDF)
                 let rows = doc.contentsRows()
                 if url.lastPathComponent == "crexx_language_reference.pdf" {
@@ -38,7 +41,7 @@ import PDFKit
                 let hits = try await book.search("Displaying Text and Graphics")
                 precondition(hits.contains { $0.index == 4 } && hits.contains { $0.index == 47 })
                 let bytes = try book.topics.reduce(0) { try $0 + book.text($1).utf8.count }
-                precondition(bytes > 400000)
+                precondition(bytes > 400000 && markdown.utf8.count > 400000)
                 print("Searchable PDF text:", bytes, "bytes")
             }
             let graphics = book.topics.indices.filter { inf_get_page(handle, $0)?.pointee.drawing != nil }

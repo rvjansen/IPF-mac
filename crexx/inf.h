@@ -34,6 +34,9 @@ typedef struct {
     const int *automatic;
     const char *drawing; /* PDF display list, NULL for native fallback */
 } inf_page;
+/* UTF-8 Markdown. Caller releases the result with free(). */
+char *inf_markdown(const inf_book *book);
+char *inf_markdown_pages(const char *const *pages, size_t count);
 const char *inf_title(const inf_book *);
 int inf_is_pdf(const inf_book *);
 int inf_is_boo(const inf_book *);
