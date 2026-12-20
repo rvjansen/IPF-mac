@@ -11,7 +11,7 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static void init_decimal(void) { CALL_PLUGIN_INITIALIZER(CREXX_STATIC_DECIMAL_PLUGIN_ID); }
 #include "jit/rxvm_jit_auto.h"
 
-extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_boo_reader, rxforge_pkg_library;
+extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_boo_reader, rxforge_pkg_inf2ipf, rxforge_pkg_library;
 
 struct inf_book {
     FILE *source;
@@ -74,8 +74,8 @@ limit:
     return -1;
 }
 
-static int run_reader(inf_book *b, const char *path, int boo) {
-    const rxvm_forge_package_v1 *packages[] = { boo ? &rxforge_pkg_boo_reader : &rxforge_pkg_inf_reader, &rxforge_pkg_library };
+static int run_module(inf_book *b, const rxvm_forge_package_v1 *module, int argc, char **args) {
+    const rxvm_forge_package_v1 *packages[] = { module, &rxforge_pkg_library };
     rxvm_context ctx;
     int rc = INF_RUNTIME;
     pthread_once(&once, init_decimal);
@@ -90,13 +90,25 @@ static int run_reader(inf_book *b, const char *path, int boo) {
     const rxvm_program_generation *generation = NULL;
     if (rxvm_program_generation_seal(&ctx, &generation) != RXVM_PROGRAM_OK ||
         rxldmodp(&ctx) == -1) goto done;
-    ctx.active.output_writer = boo ? collect_lines : collect;
+    ctx.active.output_writer = module == &rxforge_pkg_inf_reader ? collect : collect_lines;
     ctx.active.output_userdata = b;
-    char *args[] = { (char *)path, NULL };
-    rc = rxvm_run(&ctx, 1, args);
+    rc = rxvm_run(&ctx, argc, args);
 done:
     rxfremod(&ctx);
     return b->error ? b->error : rc;
+}
+
+static int run_reader(inf_book *b, const char *path, int boo) {
+    char *args[] = { (char *)path, NULL };
+    return run_module(b, boo ? &rxforge_pkg_boo_reader : &rxforge_pkg_inf_reader, 1, args);
+}
+
+char *inf_export_project(int argc, char **args, int *status) {
+    inf_book b = {0};
+    int rc = run_module(&b, &rxforge_pkg_inf2ipf, argc, args);
+    if (status) *status = rc;
+    if (rc) { free(b.text); return NULL; }
+    return b.text;
 }
 
 /* Index the variable-length records once. A zero operand (such as link

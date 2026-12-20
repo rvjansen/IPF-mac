@@ -120,7 +120,7 @@ struct Library: View {
             defer { session.exporting = false }
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    try book.recover(to: destination)
+                    _ = try book.recover(to: destination)
                 }.value
                 NSWorkspace.shared.activateFileViewerSelecting([destination.appendingPathComponent("book.ipf")])
             } catch {

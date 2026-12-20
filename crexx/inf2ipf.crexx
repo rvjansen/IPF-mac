@@ -1,0 +1,168 @@
+/* Reconstruct editable IPF from the viewer's decoded HSP records.
+   Each argument is one UTF-8 field, so text may contain newlines and
+   leading/trailing spaces. Topic operands are one-based here. */
+options levelb
+import rxfnsb
+arg fields = .string[]
+page = 0
+count = 0
+page = fields[1]
+count = fields[2]
+nl = d2c(10)
+profile = 'enUSUTF8'
+if page = 850 then profile = 'en_US'
+if page = 437 then profile = 'en_US437'
+
+/* Collect all destinations before rendering forward links. */
+level = .int[]
+hidden = .int[]
+heading = .string[]
+resource = .int[]
+entries = .string[]
+destination = .string[]
+i = 0
+record = ''
+kind = ''
+text = ''
+p = 4
+do i = 1 to count
+  level[i] = word(fields[p],1)
+  hidden[i] = word(fields[p],2)
+  heading[i] = singleLine(fields[p+1])
+  resource[i] = 0
+  entries[i] = ''
+  p = p+2
+end
+parent = -1
+notes = ''
+target = 0
+number = 0
+flags = 0
+do while p <= fields[0]
+  record = fields[p]
+  kind = word(record,1)
+  if kind == 'T' then leave
+  p = p+1
+  target = word(record,2)
+  select
+    when kind == 'R' then do
+      number = word(record,3)
+      if target <= count then do
+        if level[target] > 0 & resource[target] = 0 then resource[target] = number
+      end
+    end
+    when kind == 'I' then do
+      text = fields[p]
+      p = p+1
+      if target > count | text == '' then iterate
+      if level[target] = 0 then iterate
+      flags = word(record,3)
+      if word(record,4) == '44' then tag = ':icmd.'
+      else if flags%4 >= 2 & parent >= 0 then tag = ':i2 refid=I'||parent||'.'
+      else do
+        parent = word(record,5)
+        tag = ':i1 id=I'||parent||'.'
+      end
+      entries[target] = entries[target]||tag||singleLine(text)||nl
+    end
+    otherwise return 1
+  end
+end
+say ':userdoc.'
+say ':title.'||singleLine(fields[3])
+say ':docprof toc=123456.'
+do i = 1 to count
+  if resource[i] > 0 then destination[i] = 'res='||resource[i]
+  else destination[i] = 'refid=T'||i
+end
+do i = 1 to count
+  if p > fields[0] then return 1
+  if fields[p] <> 'T' then return 1
+  p = p+1
+  say ''
+  if level[i] = 0 then say ':fn id=T'||i||'.'
+  else do
+    key = 'id=T'||i
+    if resource[i] > 0 then key = destination[i]
+    if hidden[i] then key = key||' hide'
+    say ':h'||min(6,level[i])||' '||key||'.'||heading[i]
+  end
+  if entries[i] <> '' then say left(entries[i],length(entries[i])-1)
+  do while p <= fields[0]
+    record = fields[p]
+    if record == 'T' then leave
+    p = p+1
+    kind = word(record,1)
+    select
+      when kind == 'A' then do
+        target = word(record,2)
+        say ':link reftype=hd auto '||destination[target]||'.'
+      end
+      when kind == 'M' then do
+        if word(record,3) == '1' then say ":artwork name='image-"||word(record,2)||".bmp'."
+        else do
+          say ':p.[Image unavailable]'
+          if word(record,3) == '0' then do
+            if notes <> '' then notes = notes||nl
+            notes = notes||'Unsupported image at offset '||word(record,2)
+          end
+        end
+      end
+      when kind == 'B' then do
+        fixed = word(record,2)
+        text = escape(fields[p])
+        p = p+1
+        /* Link records carry the label and the following plain span. */
+        do while p <= fields[0]
+          if word(fields[p],1) <> 'L' then leave
+          target = word(fields[p],2)
+          type = 'hd'
+          if level[target] = 0 then type = 'fn'
+          piece = ':link reftype='||type||' '||destination[target]||'.'||escape(fields[p+1])||':elink.'||escape(fields[p+2])
+          assembler append text,piece
+          p = p+3
+        end
+        if fixed == '1' then do
+          if left(text,1) == '.' then text = '&per.'||substr(text,2)
+          say ':xmp.'
+          say text
+          say ':exmp.'
+        end
+        else do
+          /* Split double breaks first so only single breaks become .br. */
+          start = 1
+          do forever
+            stop = pos(nl||nl,text,start)
+            if stop = 0 then leave
+            say ':p.'||changestr(nl,substr(text,start,stop-start),nl||'.br'||nl)
+            start = stop+2
+          end
+          say ':p.'||changestr(nl,substr(text,start),nl||'.br'||nl)
+        end
+      end
+      otherwise return 1
+    end
+  end
+  if level[i] = 0 then say ':efn.'
+end
+say ':euserdoc.'
+say 'UTF-8 IPF reconstruction from code page '||page||', '||count||' topics.'
+say 'Run this command in this folder with rxipfc.'
+say ''
+say 'rxipfc -i -l '||profile||' book.ipf book.inf'
+say ''
+say 'Comments, macros, includes and original asset names cannot be recovered.'
+say 'Tables use fixed-width text. Presentation and external actions are omitted.'
+if notes <> '' then say notes
+return 0
+
+escape: procedure = .string
+  arg text = .string
+  text = changestr('&',text,'&amp.')
+  text = changestr(':',text,'&colon.')
+  text = changestr(d2c(13),text,' ')
+  return changestr(d2c(10)||'.',text,d2c(10)||'&per.')
+
+singleLine: procedure = .string
+  arg text = .string
+  return changestr(d2c(10),escape(text),' ')

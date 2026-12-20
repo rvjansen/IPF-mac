@@ -10,13 +10,18 @@ check: rxipfc-check
 	cd macos && sh test/check.sh
 
 include crexx/forge.mk
-macos/build/libinf.a: crexx/inf_reader.crexx crexx/boo_reader.crexx crexx/inf.c crexx/inf.h crexx/forge.mk
+macos/build/libinf.a: crexx/inf_reader.crexx crexx/boo_reader.crexx crexx/inf2ipf.crexx crexx/inf.c crexx/inf.h crexx/forge.mk
 	mkdir -p macos/build
-	cp crexx/inf_reader.crexx crexx/boo_reader.crexx macos/build/
+	cp crexx/inf_reader.crexx crexx/boo_reader.crexx crexx/inf2ipf.crexx macos/build/
 	cd macos/build && rxc inf_reader && rxas inf_reader && rxforge --emit-lib -o libreader.a inf_reader.rxbin
 	cd macos/build && rxc boo_reader && rxas boo_reader && rxforge --emit-lib -o libboo.a boo_reader.rxbin
+	cd macos/build && rxc inf2ipf && rxas inf2ipf && rxforge --emit-lib -o libexport.a inf2ipf.rxbin
 	$(CC) -O2 $(INCLUDES) -c crexx/inf.c -o macos/build/inf.o
-	libtool -static -o $@ macos/build/inf.o macos/build/libreader.a macos/build/libboo.a
+	libtool -static -o $@ macos/build/inf.o macos/build/libreader.a macos/build/libboo.a macos/build/libexport.a
+
+.PHONY: inf2ipf
+inf2ipf: macos/build/libinf.a
+	$(MAKE) -C macos build/bin/inf2ipf
 
 .PHONY: crexx-library
 crexx-library: macos/build/libinf.dylib

@@ -38,6 +38,25 @@ also available. The app links the reader and runtime statically and uses
 rxipfc to build its sample. Run `make check` for compiler comparisons,
 reader tests, bitmap extraction and export round trips.
 
+## Recover an INF or HLP book as IPF
+
+```sh
+make inf2ipf
+macos/build/bin/inf2ipf manual.inf manual.recovered
+```
+
+Omit the second argument to use the input name with a `.recovered` extension.
+The destination must be new. It receives UTF-8 `book.ipf`, recovered bitmaps
+and a `README.txt` with the matching rxipfc command.
+
+The command and the viewer’s Export IPF action both embed
+[inf2ipf.crexx](crexx/inf2ipf.crexx). It reconstructs markup, resolves
+resources and links, escapes text and selects the compiler profile.
+The [macOS adapter](macos/viewer/Recover.swift) supplies decoded records,
+extracts bitmaps and publishes the completed directory. The VM bridge
+limits each of the input and output text buffers to 64 MiB. Bitmap files
+are separate. See the [recovery notes](macos/README.md) for limitations.
+
 ## Read IBM BookManager books
 
 Open a .boo or .BOO file in the viewer.

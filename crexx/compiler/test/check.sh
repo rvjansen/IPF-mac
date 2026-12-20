@@ -61,6 +61,20 @@ folder=$(mktemp -d "$work/recovery.XXXXXX")
 "$build/bin/rxipfc" "$folder/book/book.ipf" "$folder/recompiled.inf"
 "$build/compare" "$sample" "$folder/recompiled.inf"
 
+# Check export from HLP and each compiler encoding, including non-ASCII
+# labels, fixed text, index entries, automatic links and footnotes.
+for name in links.hlp en_US.inf en_US437.inf enUSUTF8.inf; do
+    case "$name" in
+        links.hlp) profile=en_US ;;
+        *) profile=${name%.inf} ;;
+    esac
+    project="$folder/recovered $name"
+    "$build/bin/inf2ipf" "$reference/$name" "$project"
+    grep -Fx "rxipfc -i -l $profile book.ipf book.inf" "$project/README.txt"
+    "$build/bin/rxipfc" -i -l "$profile" "$project/book.ipf" "$project/book.inf"
+    "$build/compare" "$reference/$name" "$project/book.inf"
+done
+
 # Exercise local dictionary overflow and shared words across cell boundaries.
 awk 'BEGIN {
     print ":userdoc.\n:title.Multiple cells\n:h1 res=1.Large"

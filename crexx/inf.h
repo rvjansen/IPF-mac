@@ -12,6 +12,9 @@ enum { INF_OK, INF_INVALID, INF_LIMIT, INF_RUNTIME };
 inf_book *inf_open(const char *path, int *status);
 /* UTF-8 BookManager display records. Caller releases with free(). */
 char *boo_read(const char *path, int *status);
+/* Internal viewer adapter. Trusted fields follow inf2ipf.crexx.
+   Release the returned UTF-8 project with free(). */
+char *inf_export_project(int argc, char **args, int *status);
 void inf_close(inf_book *book);
 size_t inf_topic_count(const inf_book *book);
 /* Zero-based topics. Strings use the book's encoding and remain valid until

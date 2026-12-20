@@ -12,9 +12,11 @@ import Foundation
             input.deletingPathExtension().appendingPathExtension("recovered")
         do {
             let book = try Book(url: input)
-            try book.recover(to: output)
+            let report = try book.recover(to: output)
             print("Recovered \(book.topics.count) topics in \(output.path)/book.ipf")
-            print("From the project directory run rxipfc -i -l \(book.profile) book.ipf book.inf")
+            if let command = report.split(separator: "\n").first(where: { $0.hasPrefix("rxipfc ") }) {
+                print("From the project directory run \(command)")
+            }
         } catch {
             fputs("inf2ipf: \(error.localizedDescription)\n", stderr)
             exit(1)
