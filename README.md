@@ -95,18 +95,27 @@ content streams. The host provides zlib decompression. Each page appears
 as a topic in the portable API, with extracted UTF-8 text for search.
 Use `inf_is_pdf` to distinguish these pages from INF and BookManager topics.
 
-[PDFKit](macos/viewer/PDFPageView.swift) draws the original pages, handles
-internal link annotations and supplies bookmark labels on macOS. Try
+For supported single-stream pages, cREXX produces a portable drawing list
+in `inf_page.drawing`. It handles paths, fills, strokes, transforms, grayscale
+and RGB colors, and simple JPEG and Group 4 scan resources. Image commands
+reference the original file by byte offset and length. The
+[macOS renderer](macos/viewer/PDFGraphics.swift) uses the system Core Graphics
+and ImageIO frameworks to draw these pages on demand. PDFKit supplies
+selection, navigation and bookmark labels, and draws annotated pages and
+pages with visible text or unsupported graphics. Try
 searching for “Displaying Text and Graphics” in the guide. It has an OCR
 layer. Scans without a text layer are viewable but have no searchable body.
 
-The prototype targets unencrypted PDFs with classic cross-reference tables.
+If the portable parser cannot open a PDF, the macOS viewer also tries
+PDFKit for the entire document, including search and bookmarks. This covers
+PDFs with compressed cross-reference streams such as the cREXX Language Reference.
+
+The portable parser targets unencrypted PDFs with classic cross-reference tables.
 It does not support cross-reference streams, compressed object containers,
 full font mapping, OCR generation or PDF-to-IPF conversion. Text extraction
 can miss text or lose spacing, especially with custom fonts and complex
 layouts. The reader limits files to 256 MiB and individual page content
-streams to 8 MiB before and after decompression. Images are rendered
-separately by PDFKit.
+streams to 8 MiB before and after decompression.
 
 Run `make engine-check` for the portable parser tests and
 `make -C macos pdf-check` for the IBM manual and PDFKit checks.

@@ -4,7 +4,7 @@ import ImageIO
 extension Book {
     func bitmapFile(at offset: Int) throws -> Data {
         var count = 0
-        guard let value = UInt32(exactly: offset), let bytes = inf_bitmap(handle, value, &count) else {
+        guard let handle, let value = UInt32(exactly: offset), let bytes = inf_bitmap(handle, value, &count) else {
             throw Failure.malformed
         }
         return Data(bytesNoCopy: bytes, count: count, deallocator: .free)

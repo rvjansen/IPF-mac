@@ -14,12 +14,20 @@ static inf_book *open_book(const char *file) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 4);
+    assert(argc == 5);
     inf_book *pdf = open_book(argv[1]);
     assert(inf_is_pdf(pdf) && inf_topic_count(pdf) == 2);
     assert(!strcmp(inf_get_page(pdf,0)->text,"First (page) café"));
     assert(!strcmp(inf_get_page(pdf,1)->text,"Second page"));
+    assert(!inf_get_page(pdf,1)->drawing);
     assert(inf_recover(pdf,".") == INF_INVALID);
+    inf_close(pdf);
+    pdf = open_book(argv[4]);
+    const char *drawing = inf_get_page(pdf,1)->drawing;
+    assert(drawing && !strcmp(drawing,
+        "save;matrix 1 0 0 1 40 20;fillRGB 1 0 0;rect 10 10 140 80;fill;restore;"
+        "strokeRGB 0 0 0;width 4;move 20 180;curve 100 200 200 300 260 360;"
+        "line 100 320;close;stroke;"));
     inf_close(pdf);
     for (int i=2; i<4; i++) {
         int status;

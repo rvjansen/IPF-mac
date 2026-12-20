@@ -377,6 +377,7 @@ static int parse_layout(inf_book *b) {
             page->title = s+n+1;
             block = NULL;
         } else if (!page) return INF_INVALID;
+        else if (tag == 'G') page->drawing = s;
         else if (tag == 'A') {
             int *a = grow(page->automatic,page->auto_count,sizeof(int));
             if (!a) return INF_LIMIT;
@@ -484,7 +485,7 @@ static int pdf_fields(inf_book *b, fields *a) {
         *end = 0;
         size_t offset, size;
         int flate;
-        if (!strcmp(p,"P")) field(a,"P");
+        if (*p == 'P') push(a,strdup(p));
         else if (sscanf(p,"S %zu %zu %d",&offset,&size,&flate)==3)
             rc = pdf_stream(b->source,a,offset,size,flate);
         else rc = INF_INVALID;

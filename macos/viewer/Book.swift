@@ -1,14 +1,16 @@
 import Foundation
+import PDFKit
 
 // Swift owns the lifetime of the shared engine and copies just the requested
 // UTF-8 page into value types suitable for SwiftUI.
 final class Book {
-    let handle: OpaquePointer
+    let handle: OpaquePointer?
+    private(set) var nativePDF: PDFDocument?
     let topics: [Topic]
     let title: String
-    var isPDF: Bool { inf_is_pdf(handle) != 0 }
-    var isBookManager: Bool { inf_is_boo(handle) != 0 }
-    var codePage: Int { Int(inf_code_page(handle)) }
+    var isPDF: Bool { nativePDF != nil || handle.map { inf_is_pdf($0) != 0 } == true }
+    var isBookManager: Bool { handle.map { inf_is_boo($0) != 0 } ?? false }
+    var codePage: Int { handle.map { Int(inf_code_page($0)) } ?? 0 }
 
     struct Topic {
         let index: Int
@@ -21,7 +23,7 @@ final class Book {
         case malformed, tooLarge, export, unsupportedPDF
         var errorDescription: String? {
             switch self {
-            case .unsupportedPDF: return "This PDF could not be opened. The experimental reader supports unencrypted PDFs with classic cross-reference tables."
+            case .unsupportedPDF: return "This PDF could not be opened. Check whether it is damaged or requires a password."
             case .malformed: return "This file is incomplete or uses an unsupported book format."
             case .tooLarge: return "This book or topic exceeds the viewer's size limit."
             case .export: return "Could not create the project. Choose a new folder in a writable location."
@@ -33,7 +35,19 @@ final class Book {
         var status: Int32 = 0
         guard let book = inf_open(url.path, &status) else {
             if status == INF_LIMIT { throw Failure.tooLarge }
-            throw url.pathExtension.lowercased() == "pdf" ? Failure.unsupportedPDF : Failure.malformed
+            guard url.pathExtension.lowercased() == "pdf" else { throw Failure.malformed }
+            // Cross-reference streams and compressed objects need a native document.
+            guard let pdf = PDFDocument(url: url), !pdf.isLocked, pdf.pageCount > 0 else {
+                throw Failure.unsupportedPDF
+            }
+            guard pdf.pageCount <= 65535 else { throw Failure.tooLarge }
+            handle = nil
+            nativePDF = pdf
+            title = url.deletingPathExtension().lastPathComponent
+            topics = (0..<pdf.pageCount).map {
+                Topic(index: $0, title: "Page \($0 + 1)", hidden: false, level: 1)
+            }
+            return
         }
         handle = book
         let label = String(cString: inf_title(book))
@@ -73,6 +87,7 @@ final class Book {
 
     func search(_ query: String) async throws -> [Hit] {
         try Task.checkCancellation()
+        guard let handle else { return try await searchNativePDF(query) }
         guard let result = inf_search(handle, query) else { throw Failure.tooLarge }
         defer { free(result) }
         try Task.checkCancellation()
@@ -82,13 +97,33 @@ final class Book {
         }
     }
 
+    // Share PDFKit pages with the view on the main actor. Yield between
+    // batches so edits to the search field can cancel an in-progress scan.
+    @MainActor private func searchNativePDF(_ query: String) async throws -> [Hit] {
+        var hits = [Hit]()
+        for topic in topics {
+            if topic.index % 8 == 0 { await Task.yield() }
+            try Task.checkCancellation()
+            let text = try text(topic)
+            if let match = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) {
+                let excerpt = text[..<match.lowerBound].suffix(35) + text[match.lowerBound...].prefix(85)
+                hits.append(Hit(index: topic.index, excerpt: String(excerpt).replacingOccurrences(of: "\n", with: " ")))
+            }
+        }
+        return hits
+    }
+
     func text(_ topic: Topic) throws -> String {
-        guard let page = inf_get_page(handle, topic.index) else { throw Failure.malformed }
+        if let pdf = nativePDF {
+            guard let page = pdf.page(at: topic.index) else { throw Failure.malformed }
+            return page.string ?? ""
+        }
+        guard let handle, let page = inf_get_page(handle, topic.index) else { throw Failure.malformed }
         return String(cString: page.pointee.text)
     }
 
     func blocks(_ topic: Topic, onAutoLink: (Int) -> Void = { _ in }) throws -> [Block] {
-        guard let page = inf_get_page(handle, topic.index)?.pointee else { throw Failure.malformed }
+        guard let handle, let page = inf_get_page(handle, topic.index)?.pointee else { throw Failure.malformed }
         for target in UnsafeBufferPointer(start: page.automatic, count: page.auto_count) {
             onAutoLink(Int(target))
         }
@@ -109,6 +144,7 @@ final class Book {
     }
 
     func recover(to folder: URL) throws {
+        guard let handle else { throw Failure.export }
         switch inf_recover(handle, folder.path) {
         case Int32(INF_OK): return
         case Int32(INF_LIMIT): throw Failure.tooLarge

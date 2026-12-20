@@ -32,6 +32,7 @@ typedef struct {
     size_t block_count, auto_count;
     const inf_block *blocks;
     const int *automatic;
+    const char *drawing; /* PDF display list, NULL for native fallback */
 } inf_page;
 const char *inf_title(const inf_book *);
 int inf_is_pdf(const inf_book *);

@@ -48,7 +48,7 @@ APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
 viewer: build/bin/rxipfc build/libinf.a
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
-	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFPageView.swift viewer/Reader.swift -o "$(APP)/MacOS/infviewer"
+	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/Reader.swift -o "$(APP)/MacOS/infviewer"
 	cp viewer/Info.plist "$(APP)/"
 	plutil -insert CFBundleDocumentTypes.1 -json '{"CFBundleTypeName":"IBM BookManager","CFBundleTypeRole":"Viewer","CFBundleTypeExtensions":["boo"]}' "$(APP)/Info.plist"
 	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"
@@ -87,5 +87,5 @@ build/boo-check: viewer/Book.swift viewer/Bitmap.swift test/CheckBookManager.swi
 .PHONY: pdf-check
 pdf-check: build/libinf.a
 	python3 ../crexx/pdf_fixture.py build
-	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/PDFPageView.swift test/CheckPDF.swift -o build/check-pdf
-	build/check-pdf build/pages.pdf doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf
+	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift test/CheckPDF.swift -o build/check-pdf
+	build/check-pdf build/pages.pdf build/vector.pdf build/xref.pdf doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf

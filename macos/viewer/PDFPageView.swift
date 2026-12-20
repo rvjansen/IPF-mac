@@ -1,8 +1,7 @@
 import SwiftUI
 import PDFKit
 
-// The engine supplies page order and searchable text. PDFKit draws the
-// original page, including its embedded fonts, scans and link annotations.
+// PDFKit hosts the engine-drawn pages and handles selection and navigation.
 struct PDFPageView: NSViewRepresentable {
     let document: PDFDocument
     let index: Int
@@ -68,23 +67,28 @@ struct PDFPageView: NSViewRepresentable {
 }
 
 extension PDFDocument {
-    // Use the first bookmark pointing to a page as its sidebar label.
-    func pageLabels() -> [Int: String] {
-        var labels = [Int: String]()
-        guard let root = outlineRoot else { return labels }
-        var pending = [root]
+    // Row identity is separate from the destination. Several headings can
+    // start on one page, and the outline need not follow page order.
+    func contentsRows() -> [Book.Topic] {
+        var rows = [Book.Topic]()
+        guard let root = outlineRoot else { return rows }
+        var pending = [(root, 1)]
         var visited = Set<ObjectIdentifier>()
-        while let item = pending.popLast(), visited.count < 65535 {
+        while let (item, level) = pending.popLast(), visited.count < 65535 {
             guard visited.insert(ObjectIdentifier(item)).inserted else { continue }
+            var childLevel = level
             if let page = item.destination?.page ?? (item.action as? PDFActionGoTo)?.destination.page,
-               let label = item.label, !label.isEmpty {
+               let label = item.label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
                 let i = index(for: page)
-                if i < pageCount && labels[i] == nil { labels[i] = label }
+                if i < pageCount {
+                    rows.append(Book.Topic(index: i, title: "\(i+1) · \(label)", hidden: false, level: level))
+                    childLevel = min(level + 1, 64)
+                }
             }
             for i in (0..<min(item.numberOfChildren, 65535-pending.count)).reversed() {
-                if let child = item.child(at: i) { pending.append(child) }
+                if let child = item.child(at: i) { pending.append((child, childLevel)) }
             }
         }
-        return labels
+        return rows
     }
 }

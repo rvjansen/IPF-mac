@@ -7,13 +7,18 @@ arg args = .string[]
 if args[0] > 1 then do
   say 'D'
   pages = 0
+  resource = ''
+  commands = ''
   do field = 2 to args[0]
-    if args[field] == 'P' then do
+    if left(args[field],1) == 'P' then do
+      resource = strip(substr(args[field],2))
       pages = pages+1
       say 'T1 0 Page '||pages
     end
     else do
-      extracted = textStream(x2c(args[field]))
+      commands = ''
+      extracted = textStream(x2c(args[field]),resource,commands)
+      if commands <> '' then say 'G'||commands
       if extracted \== '' then say 'B0 0 '||changestr(d2c(10),extracted,d2c(10)||'>')
     end
   end
@@ -108,8 +113,9 @@ do while depth > 0
   if pos('/Page',node) = 0 then return 1
   pagesSeen = pagesSeen+1
   if pagesSeen > 65535 then return 2
-  say 'P'
   contents = refs(node,'Contents')
+  if words(contents) = 1 | words(contents) = 3 then say 'P '||imageResource(b,offsets,node)
+  else say 'P skip'
   do i = 1 to words(contents) by 3
     streams = streams+1
     if streams > 65535 then return 2
@@ -201,10 +207,16 @@ header: procedure = .string
   return line
 
 /* A small content-stream interpreter for simple fonts and scan OCR.
-   Ignore painting operations. Only text-showing operators commit strings. */
+   Publish graphics only when the entire page is supported. */
 textStream: procedure = .string
-  arg text = .string
-  if pos('BT',text) = 0 then return ''
+  arg text = .string, resource = .string, expose commands = .string
+  supported = resource <> 'skip'
+  invisible = 0
+  drawing = ''
+  if pos('BT',text) = 0 then do
+    if supported then commands = displayList(flatten(text),resource)
+    return ''
+  end
   nl = d2c(10)
   text = translate(text,'  ',d2c(13)||d2c(9))
   n = length(text)
@@ -232,6 +244,10 @@ textStream: procedure = .string
         if array = 0 then pending = ''
         assembler append pending,part
       end
+      iterate
+    end
+    if ch == '>' & substr(text,p,1) == '>' then do
+      p = p+1
       iterate
     end
     if ch == '<' then do
@@ -266,8 +282,24 @@ textStream: procedure = .string
       p = p+1
     end
     op = substr(text,start,p-start)
+    if supported & length(drawing) > 8192 then supported = 0
+    if supported then do
+      if active then do
+        if op == 'Tr' then invisible = previous == '3'
+        else if op == 'g' | op == 'G' then drawing = drawing previous op
+        else if op == 'Tj' | op == 'TJ' | op == "'" | op == '"' then supported = invisible
+        else if wordpos(op,'Tf Tc Tw Tz TL Ts Td TD Tm T* ET BDC EMC') = 0 & left(op,1) <> '/' then do
+          if verify(op,'0123456789.+-') > 0 then supported = 0
+        end
+      end
+      else if op <> 'BT' then do
+        drawing = drawing||' '||op
+      end
+    end
     select
       when op == 'BT' then active = 1
+      /* Tr survives ET. After a restore require explicit invisible mode again. */
+      when op == 'Q' then invisible = 0
       when op == 'ET' then do
         active = 0
         pending = ''
@@ -290,6 +322,7 @@ textStream: procedure = .string
     end
     previous = op
   end
+  if supported & active = 0 then commands = displayList(drawing,resource)
   /* WinAnsi punctuation. Skip unmapped control codes in custom fonts. */
   clean = ''
   special = '€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ'
@@ -335,3 +368,72 @@ literal: procedure = .string
     assembler append value,c
   end
   return value
+
+/* A single direct XObject resource. Keep compressed image data in the
+   original file until the GUI requests this page. */
+imageResource: procedure = .string
+  arg data = .binary, table = .int[], node = .string
+  at = pos('/XObject',node)
+  if at = 0 then return ''
+  dict = strip(substr(node,at+8))
+  if left(dict,2) <> '<<' then return ''
+  name = word(substr(dict,3),1)
+  if left(name,1) <> '/' | length(name) > 64 then return ''
+  obj = number(word(substr(dict,3),2))
+  info = header(data,table,obj)
+  if pos('/Decode ',info) > 0 | pos('/Decode[',info) > 0 then return ''
+  if pos('/Subtype/Image',info) = 0 | pos('/Mask',info) > 0 | pos('/SMask',info) > 0 then return ''
+  w = keyNumber(info,'Width')
+  h = keyNumber(info,'Height')
+  size = keyNumber(info,'Length')
+  if w < 1 | h < 1 | w > 16384 | h > 16384 | size < 1 then return ''
+  if w*h > 40000000 then return ''
+  if pos('/Filter/DCTDecode',info) > 0 & pos('/ColorSpace/DeviceRGB',info) > 0 then kind = 'jpeg'
+  else if pos('/Filter/CCITTFaxDecode',info) > 0 & pos('/K -1/',info) > 0 & pos('/BlackIs1',info) = 0 & keyNumber(info,'Columns') = w then kind = 'fax4'
+  else return ''
+  start = table[obj+1]+length(info)+6
+  if start+size+2 > binlength(data) then return ''
+  if bin2x(binsubstr(data,start-5,6)) <> '73747265616D' then return ''
+  if binbyte(data,start+1) = 13 then start = start+1
+  if binbyte(data,start+1) = 10 then start = start+1
+  return name kind start size w h
+
+displayList: procedure = .string
+  arg line = .string, resource = .string
+  if length(line) > 8192 then return ''
+  operators = 'q Q cm m l c re h n w rg RG g G S s f F f* B B* Do'
+  counts = '0 0 6 2 2 6 4 0 0 1 3 3 1 1 0 0 0 0 0 0 0 1'
+  names = 'save restore matrix move line curve rect close discard width fillRGB strokeRGB fillRGB strokeRGB stroke close;stroke fill fill evenFill both evenBoth image'
+  depth = 0
+  params = ''
+  result = ''
+  images = 0
+  do i = 1 to words(line)
+    token = word(line,i)
+    idx = wordpos(token,operators)
+    if idx = 0 then do
+      if length(token) > 64 | words(params) >= 6 then return ''
+      params = params||' '||token
+      iterate
+    end
+    if words(params) <> number(word(counts,idx)) then return ''
+    action = word(names,idx)
+    if token == 'Do' then do
+      if word(params,1) \== word(resource,1) | images > 0 then return ''
+      action = substr(resource,length(word(resource,1))+2)
+      images = images+1
+      params = ''
+    end
+    else do
+      if verify(params,' 0123456789.+-') > 0 then return ''
+      if token == 'q' then depth = depth+1
+      if token == 'Q' then depth = depth-1
+      if depth < 0 | depth > 32 then return ''
+      if token == 'g' | token == 'G' then params = params||params||params
+    end
+    part = action||params||';'
+    assembler append result,part
+    params = ''
+  end
+  if depth <> 0 | params <> '' then return ''
+  return result

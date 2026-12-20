@@ -38,23 +38,39 @@ final class Session: ObservableObject {
     @Published var collapsed = Set<Int>()
 
     func navigate(to i: Int) {
-        guard chapters.ancestors.indices.contains(i) else { return }
-        collapsed.subtract(chapters.ancestors[i])
+        guard book?.topics.indices.contains(i) == true else { return }
+        selectedRow = pdf == nil ? i : contents.firstIndex { $0.index == i }
+        if let row = selectedRow { collapsed.subtract(chapters.ancestors[row]) }
         query = ""
         selection = i
     }
 
     func toggle(_ i: Int) {
         if collapsed.remove(i) == nil {
-            if let selected = selection, chapters.ancestors[selected].contains(i) {
-                selection = i
+            if let row = selectedRow, chapters.ancestors[row].contains(i) {
+                if pdf == nil { sidebarSelection = i } else { selectedRow = nil }
             }
             collapsed.insert(i)
         }
     }
 
     var pdf: PDFDocument?
-    var bookmarks = [Int: String]()
+    var contents = [Book.Topic]()
+    @Published var selectedRow: Int?
+
+    var sidebarSelection: Int? {
+        get { query.isEmpty ? selectedRow : selection }
+        set {
+            guard let row = newValue else { return }
+            if query.isEmpty {
+                guard contents.indices.contains(row) else { return }
+                selectedRow = row
+                selection = contents[row].index
+            } else {
+                selection = row
+            }
+        }
+    }
     @Published var book: Book?
     @Published var selection: Int?
     @Published var query = ""
@@ -80,18 +96,18 @@ struct Library: View {
         do {
             let newBook = try Book(url: url)
             _ = try newBook.text(newBook.topics[0])
-            let pdf = newBook.isPDF ? PDFDocument(url: url) : nil
+            let pdf = newBook.isPDF ? GraphicsDocument.open(url, book: newBook) : nil
             if newBook.isPDF && pdf?.pageCount != newBook.topics.count { throw Book.Failure.unsupportedPDF }
             session.pdf = pdf
-            session.bookmarks = pdf?.pageLabels() ?? [:]
-            session.chapters = Chapters(levels: newBook.topics.map(\.level))
+            session.contents = pdf?.contentsRows() ?? newBook.topics
+            session.chapters = Chapters(levels: session.contents.map(\.level))
             session.collapsed = session.chapters.branches
             session.history = []
             session.hits = []
             session.projectName = url.deletingPathExtension().lastPathComponent
             session.book = newBook
             session.query = ""
-            session.selection = 0
+            session.navigate(to: 0)
         } catch { session.error = error.localizedDescription }
     }
 
@@ -112,7 +128,7 @@ struct Library: View {
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(session.bookmarks[i].map { "\(i+1) · \($0)" } ?? topic.title).lineLimit(2).fontWeight(branch ? .semibold : .regular)
+                Text(topic.title).lineLimit(2).fontWeight(branch ? .semibold : .regular)
                 if !session.query.isEmpty, let excerpt = session.excerpts[i], !excerpt.isEmpty {
                     Text(verbatim: excerpt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -185,26 +201,29 @@ struct Library: View {
                     } catch { return }
                 }
                 ScrollViewReader { proxy in
-                    List(selection: $session.selection) {
+                    List(selection: $session.sidebarSelection) {
                         if session.searching {
                             ProgressView("Searching…").controlSize(.small)
                         } else if !session.query.isEmpty && session.hits.isEmpty {
                             Text("No matching topics").foregroundStyle(.secondary)
                         } else if let book = session.book {
+                            if session.query.isEmpty && session.contents.isEmpty {
+                                Text("No bookmarks in this PDF").foregroundStyle(.secondary)
+                            }
                             Section(session.query.isEmpty ? "Contents" : "Search results") {
                                 ForEach(matches, id: \.self) { i in
-                                    topicRow(book.topics[i], i).tag(i).id(i)
+                                    topicRow(session.query.isEmpty ? session.contents[i] : book.topics[i], i).tag(i).id(i)
                                 }
                             }
                         }
                     }
-                    .onValueChange(of: session.selection) { index in
+                    .onValueChange(of: session.sidebarSelection) { index in
                         if let index { proxy.scrollTo(index) }
                     }
                     .onValueChange(of: session.query) { query in
                         if query.isEmpty, let i = session.selection {
                             session.navigate(to: i)
-                            DispatchQueue.main.async { proxy.scrollTo(i) }
+                            if let row = session.selectedRow { DispatchQueue.main.async { proxy.scrollTo(row) } }
                         }
                     }
                 }
@@ -216,8 +235,9 @@ struct Library: View {
                     if session.query.isEmpty && !session.chapters.branches.isEmpty {
                         Button("Expand all") { session.collapsed.removeAll() }
                         Button("Collapse all") {
-                            if let i = session.selection {
-                                session.selection = session.chapters.ancestors[i].first ?? i
+                            if let row = session.selectedRow, let parent = session.chapters.ancestors[row].first {
+                                if session.pdf == nil { session.sidebarSelection = parent }
+                                else { session.selectedRow = nil }
                             }
                             session.collapsed = session.chapters.branches
                         }

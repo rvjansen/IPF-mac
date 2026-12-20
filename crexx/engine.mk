@@ -38,5 +38,5 @@ $(BUILD)/engine-test: crexx/check.c $(BUILD)/libinf.a
 .PHONY: engine-check
 engine-check: engine $(BUILD)/engine-test
 	python3 crexx/pdf_fixture.py $(BUILD)
-	$(BUILD)/engine-test $(BUILD)/pages.pdf $(BUILD)/cycle.pdf $(BUILD)/encrypted.pdf
+	$(BUILD)/engine-test $(BUILD)/pages.pdf $(BUILD)/cycle.pdf $(BUILD)/encrypted.pdf $(BUILD)/vector.pdf
 	python3 crexx/test_export.py $(BUILD)/bin
