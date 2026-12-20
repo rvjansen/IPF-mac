@@ -45,9 +45,31 @@ The crexx check also compares the Swift and crexx readers on the same books,
 including dictionary strings, headings, cell membership, text, fixed-width
 formatting, link ranges, automatic links and image offsets.
 
+## Read IBM BookManager books
+
+Open a .boo or .BOO file in the crexx app. The original viewer remains INF-only.
+[boo_reader.crexx](crexx/boo_reader.crexx) decodes BookManager 1.2 books with
+single-byte CP500 dictionaries. It reads the directory, chained topic index,
+prefix-compressed dictionary and logical records. The native bridge returns
+UTF-8 lines from `boo_read` (release with `free`). A `#` line starts a topic
+and `>` introduces a decoded display line or control. The Swift adapter maps
+these to the same topics, blocks and links used for INF.
+
+This first version preserves fixed-width text, supports search and follows
+common contents, menu, index and in-text references to their target topics.
+Embedded graphics, font changes, exact anchor positions, cross-book links
+and IPF export are unsupported. Some special characters are approximated.
+The format reference is the [Geist BOO documentation](https://github.com/cyberdotgent/geist/tree/main/doc/boo-spec).
+
+Run the optional integration tests on a local directory of books with
+
+```sh
+make boo-check BOO_DIR="/path/to/books"
+```
+
 ## Interface for other native viewers
 
-[reader.crexx](crexx/reader.crexx) decodes the HSP header, global dictionary,
+[inf_reader.crexx](crexx/inf_reader.crexx) decodes the HSP header, global dictionary,
 table of contents and text cells. It reads a binary file by path.
 `rxforge --emit-lib` exports a package descriptor. [inf.c](crexx/inf.c)
 registers that package and the standard library, captures SAY output with

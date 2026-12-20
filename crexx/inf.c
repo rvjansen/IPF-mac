@@ -11,7 +11,7 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static void init_decimal(void) { CALL_PLUGIN_INITIALIZER(CREXX_STATIC_DECIMAL_PLUGIN_ID); }
 #include "jit/rxvm_jit_auto.h"
 
-extern const rxvm_forge_package_v1 rxforge_pkg_reader, rxforge_pkg_library;
+extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_boo_reader, rxforge_pkg_library;
 
 struct inf_book {
     FILE *source;
@@ -54,8 +54,28 @@ static int collect(int stream, const char *bytes, size_t length, void *userdata)
     return b->error ? -1 : 0;
 }
 
-static int run_reader(inf_book *b, const char *path) {
-    const rxvm_forge_package_v1 *packages[] = { &rxforge_pkg_reader, &rxforge_pkg_library };
+static int collect_lines(int stream, const char *bytes, size_t length, void *userdata) {
+    inf_book *b = userdata;
+    if (stream != 1 || !length) return 0;
+    if (length > 64*1024*1024 - b->used) goto limit;
+    if (b->used + length + 1 > b->allocated) {
+        size_t cap = 2*(b->used + length + 4096);
+        char *p = realloc(b->text, cap);
+        if (!p) goto limit;
+        b->text = p;
+        b->allocated = cap;
+    }
+    memcpy(b->text + b->used, bytes, length);
+    b->used += length;
+    b->text[b->used] = 0;
+    return 0;
+limit:
+    b->error = INF_LIMIT;
+    return -1;
+}
+
+static int run_reader(inf_book *b, const char *path, int boo) {
+    const rxvm_forge_package_v1 *packages[] = { boo ? &rxforge_pkg_boo_reader : &rxforge_pkg_inf_reader, &rxforge_pkg_library };
     rxvm_context ctx;
     int rc = INF_RUNTIME;
     pthread_once(&once, init_decimal);
@@ -70,7 +90,7 @@ static int run_reader(inf_book *b, const char *path) {
     const rxvm_program_generation *generation = NULL;
     if (rxvm_program_generation_seal(&ctx, &generation) != RXVM_PROGRAM_OK ||
         rxldmodp(&ctx) == -1) goto done;
-    ctx.active.output_writer = collect;
+    ctx.active.output_writer = boo ? collect_lines : collect;
     ctx.active.output_userdata = b;
     char *args[] = { (char *)path, NULL };
     rc = rxvm_run(&ctx, 1, args);
@@ -121,10 +141,18 @@ static int index_book(inf_book *b) {
     return p == b->count ? INF_OK : INF_INVALID;
 }
 
+char *boo_read(const char *path, int *status) {
+    inf_book b = {0};
+    int rc = path ? run_reader(&b, path, 1) : INF_INVALID;
+    if (status) *status = rc;
+    if (rc) { free(b.text); return NULL; }
+    return b.text;
+}
+
 inf_book *inf_open(const char *path, int *status) {
     inf_book *b = calloc(1, sizeof(*b));
     if (b && path) b->source = fopen(path, "rb");
-    int rc = !b ? INF_LIMIT : !b->source ? INF_INVALID : run_reader(b, path);
+    int rc = !b ? INF_LIMIT : !b->source ? INF_INVALID : run_reader(b, path, 0);
     if (!rc) rc = index_book(b);
     else if (rc != INF_INVALID && rc != INF_LIMIT) rc = INF_RUNTIME;
     if (status) *status = rc;

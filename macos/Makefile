@@ -58,7 +58,7 @@ ifeq ($(CREXX_VIEWER),1)
 VIEWER = infviewer-crexx
 SAMPLE_COMPILER = build/bin/rxipfc
 include ../crexx/forge.mk
-VIEWER_FLAGS = -D CREXX_VIEWER viewer/Crexx.swift -import-objc-header ../crexx/inf.h build/libinf.a $(RUNTIME)
+VIEWER_FLAGS = -D CREXX_VIEWER viewer/Crexx.swift viewer/BookManager.swift -import-objc-header ../crexx/inf.h build/libinf.a $(RUNTIME)
 endif
 APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
@@ -66,6 +66,9 @@ viewer: $(if $(VIEWER_FLAGS),build/bin/rxipfc,all)
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
 	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/Recover.swift viewer/Reader.swift -o "$(APP)/MacOS/infviewer"
 	cp viewer/Info.plist "$(APP)/"
+ifeq ($(CREXX_VIEWER),1)
+	plutil -insert CFBundleDocumentTypes.1 -json '{"CFBundleTypeName":"IBM BookManager","CFBundleTypeRole":"Viewer","CFBundleTypeExtensions":["boo"]}' "$(APP)/Info.plist"
+endif
 	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"
 	$(SAMPLE_COMPILER) viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
 	codesign --force --sign - "build/$(VIEWER).app"
@@ -103,3 +106,6 @@ doc/S10G-6262-00.pdf:
 	curl -fLSs '$(shell sed -n 's/^\[guide\]: //p' doc/README.md)' -o "$$temp"; \
 	test "$$(head -c 5 "$$temp")" = '%PDF-'; \
 	mv "$$temp" "$@"
+
+build/boo-check: viewer/Book.swift viewer/Bitmap.swift test/CheckBookManager.swift viewer/BookManager.swift viewer/Crexx.swift build/libinf.a
+	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/Bitmap.swift test/CheckBookManager.swift -o $@

@@ -1,0 +1,206 @@
+/* BookManager 1.2, single-byte dictionary. Positions are zero based.
+   Emit # at each indexed topic boundary and > before each display line. */
+options levelb
+import rxfnsb
+arg args = .string[]
+b = readbinary(args[1])
+size = binlength(b)
+if size < 8192 | size%4096 <> 0 then return 1
+d = be(b,0)*4096
+if d < 4096 | d+4096 > size then return 1
+if be(b,d+16) <> 16625 | be(b,d+18) <> 19442 | be(b,d+76) <> 500 then return 1
+if d+4096*be(b,d+22) <> size then return 1
+map = d+be(b,d+34)
+threshold = be(b,d+36)
+total = be(b,d+44)
+if threshold > 255 | map+2*threshold > d+4096 | threshold*256+total > 65536 then return 1
+records = be(b,d+54)
+topics = be(b,d+62)
+starts = .int[]
+q = d+be(b,d+60)
+bound = d+4096
+i = 0
+x = 0
+id = 0
+last = 1
+do while starts[0] < topics
+  if q+4 > bound then return 1
+  entries = be(b,q)
+  if entries = 0 | q+4+2*entries > bound | starts[0]+entries > topics then return 1
+  do i = 1 to entries
+    r = be(b,q+2+2*i)
+    if r <= last | r > records then return 1
+    starts[starts[0]+1] = r
+    last = r
+  end
+  q = d+(be(b,q+2)-1)*4096
+  bound = q+4096
+  if bound > size then return 1
+end
+if topics = 0 then return 1
+if starts[1] <> 2 then return 1
+starts[topics+1] = records+1
+
+/* Keep spacing prefixes out of the text until token assembly. */
+chars = .string[]
+codes = '3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F3F203FE2E4E0E1E3E5E7F15B2E3C282B2126E9EAEBE8EDEEEFECDF5D242A293B5E2D2FC2C4C0C1C3C5C7D1A62C255F3E3FF8C9CACBC8CDCECFCC603A2340273D22D8616263646566676869ABBBF0FDFEB1B06A6B6C6D6E6F707172AABAE6B8C6A4B57E737475767778797AA1BFD0DDDEAEA2A3A5B7A9A7B6BCBDBEAC7CAFA8B4D77B4142434445464748493FF4F6F2F3F57D4A4B4C4D4E4F505152B9FBFCF9FAFF5CF7535455565758595AB2D4D6D2D3D530313233343536373839B3DBDCD9DA3F'
+do i = 1 to 256
+  chars[i] = d2c(x2d(substr(codes,2*i-1,2)))
+end
+do i = 1 to 4
+  chars[i] = d2c(255+i)
+end
+/* BookManager display characters and index-field separator. */
+chars[5] = '•'
+chars[17] = d2c(9)
+chars[28] = '┐'
+chars[29] = '┌'
+chars[31] = '└'
+chars[32] = '┘'
+chars[45] = '┼'
+chars[46] = '─'
+chars[60] = '┬'
+chars[62] = '├'
+chars[63] = '┴'
+chars[64] = '┤'
+chars[192] = '│'
+dict = .string[]
+before = .int[]
+after = .int[]
+rec = 0
+topic = 1
+outputSize = 0
+do section = 0 to 1
+  first = be(b,d+40)
+  pages = be(b,d+46)
+  if section = 1 then do
+    if dict[0] <> total then return 1
+    first = be(b,d+58)
+    pages = be(b,d+56)
+  end
+  if first < 2 | d+(first+pages-1)*4096 > size then return 1
+  do pg = first to first+pages-1
+    p = d+(pg-1)*4096
+    limit = p+be(b,p+2)
+    if limit < p+4 | limit > p+4096 | be(b,p) <> (1-section)*256 then return 1
+    p = p+4
+    do while p < limit
+      finish = extent(b,p,limit)
+      if finish < 0 then return 1
+      p = p+1+binbyte(b,p+1)/240
+      if section = 0 then do
+        /* Skip the page index prefix. Each nested run starts with a
+           complete literal, followed by case and suffix deltas. */
+        if p+3 > finish then return 1
+        p = p+3+binbyte(b,p+3)
+        if p > finish then return 1
+        do while p < finish
+          stopAt = extent(b,p,finish)
+          p = p+1+binbyte(b,p+1)/240
+          if p+3 > stopAt then return 1
+          if be(b,p) <> threshold*256+dict[0] then return 1
+          p = p+2
+          token = ''
+          initial = 1
+          do while p < stopAt
+            op = binbyte(b,p+1)
+            p = p+1
+            mode = op/64
+            n = op%64
+            if initial = 1 then do
+              mode = 3
+              n = op
+              initial = 0
+            end
+            if mode = 1 then do
+              if n > length(token) | p >= stopAt then return 1
+              token = left(token,n)
+              n = binbyte(b,p+1)%64
+              p = p+1
+            end
+            if p+n > stopAt then return 1
+            if mode = 0 then token = upper(token)
+            else token = lower(token)
+            do j = 1 to n
+              x = binbyte(b,p+j)
+              if mode = 3 | mode = 1 then token = token||chars[x+1]
+              else do
+                if x >= length(token) then return 1
+                c = substr(token,x+1,1)
+                if mode = 0 then c = lower(c)
+                else c = upper(c)
+                token = left(token,x)||c||substr(token,x+2)
+              end
+            end
+            p = p+n
+            id = dict[0]+1
+            if id > total | length(token) > 256 then return 1
+            visible = token
+            prefix = 3
+            if length(token) > 0 then do
+              v = c2d(left(token,1))
+              if v >= 256 & v < 260 then do
+                prefix = v-256
+                visible = substr(token,2)
+              end
+            end
+            dict[id] = visible
+            before[id] = prefix >= 2 & left(visible,1) <> ' '
+            after[id] = prefix <> 2 & right(visible,1) <> ' '
+          end
+        end
+      end
+      else do
+        rec = rec+1
+        if rec > records then return 1
+        if rec = starts[topic] then do
+          say '#'
+          topic = topic+1
+        end
+        do while p < finish
+          e = p+1+binbyte(b,p+1)
+          if e > finish then return 1
+          p = p+1
+          line = '>'
+          pending = 0
+          do while p < e
+            x = binbyte(b,p+1)
+            if x < threshold then key = be(b,map+2*x)
+            else do
+              if p+2 > e then return 1
+              key = be(b,p)
+              p = p+1
+            end
+            p = p+1
+            id = key-threshold*256+1
+            if id < 1 | id > total then return 1
+            if pending & before[id] then line = line||' '
+            line = line||dict[id]
+            pending = after[id]
+          end
+          outputSize = outputSize+length(line)
+          if outputSize > 33554432 then return 2
+          say line
+        end
+      end
+    end
+  end
+end
+if rec <> records then return 1
+return 0
+
+be: procedure = .int
+  arg b = .binary, p = .int
+  return 256*binbyte(b,p+1)+binbyte(b,p+2)
+
+extent: procedure = .int
+  arg b = .binary, p = .int, limit = .int
+  n = binbyte(b,p+1)
+  p = p+1
+  if n >= 240 then do
+    if p >= limit then return -1
+    n = (n-240)*256+binbyte(b,p+1)
+    p = p+1
+  end
+  if p+n > limit then return -1
+  return p+n

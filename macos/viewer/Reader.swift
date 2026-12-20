@@ -132,6 +132,9 @@ struct Library: View {
     private func open() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "inf") ?? .data]
+        #if CREXX_VIEWER
+        panel.allowedContentTypes.append(UTType(filenameExtension: "boo") ?? .data)
+        #endif
         if panel.runModal() == .OK, let url = panel.url { load(url) }
     }
 
@@ -218,7 +221,7 @@ struct Library: View {
                     })
                     .id(i)
             } else {
-                Button("Open an INF book…", action: open)
+                Button("Open a book…", action: open)
             }
         }
         .navigationTitle(session.book?.title ?? "infviewer")
@@ -239,7 +242,7 @@ struct Library: View {
             }
             .help("Export editable IPF and bitmaps")
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(session.book == nil || session.exporting)
+            .disabled(session.book?.isBookManager != false || session.exporting)
             Button(action: open) { Label("Open Book", systemImage: "folder") }
                 .keyboardShortcut("o")
             Button { session.navigate(to: (session.selection ?? 0) - 1) } label: {

@@ -86,6 +86,7 @@ extension Book {
     }
 
     func recover(to folder: URL) throws {
+        guard !isBookManager else { throw Failure.malformed }
         let fm = FileManager.default
         let staging = folder.deletingLastPathComponent().appendingPathComponent(".ipf-" + UUID().uuidString)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)

@@ -10,6 +10,8 @@ typedef struct inf_book inf_book;
 enum { INF_OK, INF_INVALID, INF_LIMIT, INF_RUNTIME };
 /* The caller owns a successful handle. Borrowed ranges last until inf_close. */
 inf_book *inf_open(const char *path, int *status);
+/* UTF-8 BookManager display records. Caller releases with free(). */
+char *boo_read(const char *path, int *status);
 void inf_close(inf_book *book);
 size_t inf_topic_count(const inf_book *book);
 /* Zero-based topics. Strings use the book's encoding and remain valid until

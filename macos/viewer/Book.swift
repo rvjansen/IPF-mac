@@ -8,6 +8,14 @@ struct Book {
         let cells: [Int]
     }
 
+    var isBookManager: Bool {
+        #if CREXX_VIEWER
+        return booPages != nil
+        #else
+        return false
+        #endif
+    }
+
     let title: String
     let topics: [Topic]
     let codePage: Int
@@ -21,7 +29,7 @@ struct Book {
         case malformed, encoding(Int), tooLarge
         var errorDescription: String? {
             switch self {
-            case .malformed: return "This file is incomplete or isn't an OS/2 INF book."
+            case .malformed: return "This file is incomplete or uses an unsupported book format."
             case .encoding(let n): return "Code page \(n) is unavailable on this Mac."
             case .tooLarge: return "This book or topic exceeds the viewer's size limit."
             }
@@ -44,6 +52,7 @@ struct Book {
     }
 
     #if CREXX_VIEWER
+    private let booPages: [[Block]]?
     let fields: [Int]
     private let decodedCells: [[Event]]
     #endif
@@ -53,6 +62,22 @@ struct Book {
         bytes = b
         guard b.data.count >= 155 else { throw Failure.malformed }
         #if CREXX_VIEWER
+        if url.pathExtension.lowercased() == "boo" {
+            guard b.data.count <= 256 * 1024 * 1024 else { throw Failure.tooLarge }
+            let book = try BookManager(url)
+            title = book.title
+            topics = book.topics
+            booPages = book.pages
+            codePage = 500
+            sourceEncoding = .utf8
+            words = []
+            fields = []
+            decodedCells = []
+            cellTable = 0
+            cellCount = 0
+            return
+        }
+        booPages = nil
         let records = try Records(url)
         let fields = try (0..<7).map { _ in try records.next() }
         self.fields = fields
@@ -178,6 +203,12 @@ struct Book {
     }
 
     func blocks(_ topic: Topic, onAutoLink: (Int) -> Void = { _ in }) throws -> [Block] {
+        #if CREXX_VIEWER
+        if let pages = booPages {
+            guard let index = topic.cells.first, pages.indices.contains(index) else { throw Failure.malformed }
+            return pages[index]
+        }
+        #endif
         var blocks = [Block]()
         var fixed = false
         var result = ""
