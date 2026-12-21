@@ -106,6 +106,15 @@ and publishes it only when the project is complete. The VM bridge
 limits each of the input and output text buffers to 64 MiB. Bitmap files
 are separate. See the [recovery notes](macos/README.md) for limitations.
 
+## PDF appearance
+
+Use the half-filled circle in the PDF toolbar to choose **Automatic** (the
+default, following macOS), **Light** (original page) or **Dark** (charcoal
+paper and pale text). The viewer remembers this preference across launches.
+Dark mode preserves saturated colours but can change grayscale photographs
+and muted illustrations. Choose Light for colour-sensitive reading. The
+setting affects only the display.
+
 ## Try the experimental PDF reader
 
 On macOS, build the viewer and open the included IBM guide.

@@ -80,9 +80,73 @@ final class Session: ObservableObject {
 
 }
 
+// PDFKit and the sidebar consume arrows before SwiftUI shortcuts see them.
+// Scope the monitor to the reader window and leave text editing to AppKit.
+private struct PageKeys: NSViewRepresentable {
+    let session: Session
+
+    final class Monitor: NSView {
+        var session: Session?
+        private var token: Any?
+        private weak var focusedBook: Book?
+
+        override var acceptsFirstResponder: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            focusNewBook()
+        }
+
+        func focusNewBook() {
+            guard let window, let book = session?.book, book !== focusedBook else { return }
+            // Let SwiftUI finish installing the sidebar and its default text field.
+            // Only take focus on a new document so Command-F and clicks still work.
+            DispatchQueue.main.async { [weak self, weak window, weak book] in
+                guard let self, let window, let book, self.window === window,
+                      self.session?.book === book, self.focusedBook !== book else { return }
+                if window.makeFirstResponder(self) { self.focusedBook = book }
+            }
+        }
+
+        override func viewWillMove(toWindow window: NSWindow?) {
+            super.viewWillMove(toWindow: window)
+            if let token { NSEvent.removeMonitor(token) }
+            token = nil
+            guard let window else { return }
+            token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+                guard let window, event.window === window, window.isKeyWindow,
+                      (window.firstResponder as? NSTextView)?.isEditable != true,
+                      let session = self?.session, let current = session.selection,
+                      let delta = PageKeys.step(event) else { return event }
+                session.navigate(to: current + delta)
+                return nil
+            }
+        }
+    }
+
+    static func step(_ event: NSEvent) -> Int? {
+        guard event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else { return nil }
+        switch event.specialKey {
+        case .downArrow, .rightArrow, .pageDown: return 1
+        case .upArrow, .leftArrow, .pageUp: return -1
+        default: return nil
+        }
+    }
+
+    func makeNSView(context: Context) -> Monitor { Monitor() }
+    func updateNSView(_ view: Monitor, context: Context) {
+        view.session = session
+        view.focusNewBook()
+    }
+}
+
 struct Library: View {
     @StateObject private var session = Session()
     @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("pdfAppearance") private var pdfAppearance = PDFAppearance.automatic
+
+    private var darkPDF: Bool { pdfAppearance.isDark(in: colorScheme) }
 
     private var matches: [Int] {
         guard session.book != nil else { return [] }
@@ -107,6 +171,7 @@ struct Library: View {
             session.projectName = url.deletingPathExtension().lastPathComponent
             session.book = newBook
             session.query = ""
+            searchFocused = false
             session.navigate(to: 0)
         } catch { session.error = error.localizedDescription }
     }
@@ -268,11 +333,11 @@ struct Library: View {
         } detail: {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
                 if let pdf = session.pdf {
-                    PDFPageView(document: pdf, index: i, size: session.size, query: session.query) { target in
+                    PDFPageView(document: pdf, dark: darkPDF, index: i, size: session.size, query: session.query) { target in
                         guard session.pdf === pdf, let old = session.selection, old != target else { return }
                         session.history.append(old)
                         session.navigate(to: target)
-                    }.id(ObjectIdentifier(pdf))
+                    }.id(ObjectIdentifier(pdf)).id(darkPDF)
                 } else {
                     Page(book: book, index: i, size: session.size, mono: session.monospaced, query: session.query)
                         .environment(\.openURL, OpenURLAction { url in
@@ -288,6 +353,7 @@ struct Library: View {
                 Button("Open a book…", action: open)
             }
         }
+        .background(PageKeys(session: session).frame(width: 0, height: 0))
         .navigationTitle(session.book?.title ?? "infviewer")
         .toolbar {
             Button {
@@ -320,9 +386,21 @@ struct Library: View {
             Button { session.navigate(to: (session.selection ?? -1) + 1) } label: {
                 Label("Next Topic", systemImage: "chevron.right")
             }.disabled((session.selection ?? -1) + 1 >= (session.book?.topics.count ?? 0)).keyboardShortcut("]")
-            Toggle(isOn: $session.monospaced) { Label("Monospaced Text", systemImage: "textformat.abc") }
-                .disabled(session.pdf != nil)
-                .help("Use a fixed-width font for the entire topic")
+            if session.pdf != nil {
+                Menu {
+                    Picker("PDF Appearance", selection: $pdfAppearance) {
+                        ForEach(PDFAppearance.allCases, id: \.self) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Label("PDF Appearance", systemImage: "circle.lefthalf.filled")
+                }
+                .help("PDF Appearance — \(pdfAppearance.rawValue)")
+            } else {
+                Toggle(isOn: $session.monospaced) { Label("Monospaced Text", systemImage: "textformat.abc") }
+                    .help("Use a fixed-width font for the entire topic")
+            }
             Button { session.size -= 1 } label: { Label("Smaller", systemImage: "textformat.size.smaller") }
                 .disabled(session.size <= 11).keyboardShortcut("-")
             Button { session.size += 1 } label: { Label("Larger", systemImage: "textformat.size.larger") }

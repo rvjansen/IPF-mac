@@ -7,6 +7,12 @@ or `make check` for the regression suite.
 `make install` installs the command-line tools under PREFIX (default /usr/local).
 `make package` produces a tar archive of the tools.
 
+## Keyboard navigation
+
+Use ↓, → or Page Down for the next page or topic. Use ↑, ← or Page Up
+for the previous one. These keys keep their editing functions in Search.
+On a compact Mac keyboard, Fn-↓ and Fn-↑ send Page Down and Page Up.
+
 ## Credits
 
 **IBM** introduced the Information Presentation Facility (IPF) with OS/2

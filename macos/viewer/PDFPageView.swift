@@ -1,9 +1,11 @@
 import SwiftUI
 import PDFKit
+import CoreImage
 
 // PDFKit hosts the engine-drawn pages and handles selection and navigation.
 struct PDFPageView: NSViewRepresentable {
     let document: PDFDocument
+    let dark: Bool
     let index: Int
     let size: CGFloat
     let query: String
@@ -31,6 +33,7 @@ struct PDFPageView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
+        if dark { PDFNightMode.install(on: view) }
         view.displayMode = .singlePage
         view.document = document
         view.autoScales = true
@@ -90,5 +93,56 @@ extension PDFDocument {
             }
         }
         return rows
+    }
+}
+
+enum PDFAppearance: String, CaseIterable {
+    case automatic = "Automatic", light = "Light", dark = "Dark"
+
+    func isDark(in scheme: ColorScheme) -> Bool {
+        self == .dark || (self == .automatic && scheme == .dark)
+    }
+}
+
+// Keep the filter on the view while PDFKit replaces its page layers. The
+// empty white backing and the finished paper then have the same dark colour.
+enum PDFNightMode {
+    @MainActor static func install(on view: PDFView) {
+        view.wantsLayer = true
+        view.backgroundColor = .white
+        view.contentFilters = [filter()]
+    }
+
+    private static let dimension = 64
+    private static let cube: Data = {
+        // Core Image works in linear RGB. Calculate ink and paper in sRGB
+        // so the antialiased edges of letters keep their original contrast.
+        func linear(_ v: Float) -> Float {
+            v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        let axis = (0..<dimension).map { Float($0) / Float(dimension - 1) }
+        let srgb = axis.map { $0 <= 0.0031308 ? 12.92 * $0 : 1.055 * pow($0, 1 / 2.4) - 0.055 }
+        var values = [Float]()
+        values.reserveCapacity(dimension * dimension * dimension * 4)
+        for b in srgb {
+            for g in srgb {
+                for r in srgb {
+                    let spread = max(r,g,b) - min(r,g,b)
+                    let colour = min(1, max(0, (spread * 255 - 36) / 40))
+                    let gray = (226 - (r + 2*g + b) * 49) / 255
+                    for channel in [r,g,b] {
+                        values.append(linear(gray + (channel - gray) * colour))
+                    }
+                    values.append(1)
+                }
+            }
+        }
+        return values.withUnsafeBytes { Data($0) }
+    }()
+
+    static func filter() -> CIFilter {
+        CIFilter(name: "CIColorCube", parameters: [
+            "inputCubeDimension": dimension, "inputCubeData": cube
+        ])!
     }
 }

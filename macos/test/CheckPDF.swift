@@ -1,12 +1,20 @@
 import PDFKit
+import CoreImage
+import Metal
 
 @main struct CheckPDF {
     @MainActor static func main() async throws {
+        precondition(PDFAppearance.automatic.isDark(in: .dark))
+        precondition(!PDFAppearance.automatic.isDark(in: .light))
+        precondition(!PDFAppearance.light.isDark(in: .dark))
+        precondition(PDFAppearance.dark.isDark(in: .light))
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
             let book = try Book(url: url)
             guard let doc = GraphicsDocument.open(url, book: book) else { throw Book.Failure.malformed }
             precondition(book.isPDF && doc.pageCount == book.topics.count)
+            let vector = url.lastPathComponent == "vector.pdf"
+            checkDark(doc, index: vector || doc.pageCount > 300 ? doc.pageCount / 2 : 0, vector: vector)
             let markdown = String(decoding: try await book.markdown(), as: UTF8.self)
             precondition(markdown.contains("# Page "))
             guard let handle = book.handle else {
@@ -77,5 +85,66 @@ import PDFKit
             }
             print("Checked", doc.pageCount, "PDF pages in", url.lastPathComponent)
         }
+    }
+
+    @MainActor static func checkDark(_ doc: PDFDocument, index: Int, vector: Bool) {
+        let view = PDFView()
+        PDFNightMode.install(on: view)
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            // Headless builds can still check the filter installed on the PDF view.
+            let data = view.contentFilters[0].value(forKey: "inputCubeData") as! Data
+            let white = data.count - 4 * MemoryLayout<Float>.size
+            precondition(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: white, as: Float.self) } < 0.02)
+            precondition(data.withUnsafeBytes { $0.loadUnaligned(as: Float.self) } > 0.7)
+            print("No Metal device, checked paper and ink endpoints only")
+            return
+        }
+        let renderer = CIContext(mtlDevice: device)
+        func filtered(_ input: CGContext) -> [UInt8] {
+            let filter = view.contentFilters[0].copy() as! CIFilter
+            filter.setValue(CIImage(cgImage: input.makeImage()!), forKey: kCIInputImageKey)
+            let image = filter.outputImage!
+            var bytes = [UInt8](repeating: 0, count: input.width * input.height * 4)
+            renderer.render(image, toBitmap: &bytes, rowBytes: input.width * 4,
+                            bounds: image.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return bytes
+        }
+        view.document = doc
+        let page = doc.page(at: index)!
+        let bounds = page.bounds(for: view.displayBox)
+        let ctx = CGContext(data: nil, width: 600, height: 800, bitsPerComponent: 8,
+                            bytesPerRow: 2400, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.scaleBy(x: 600 / bounds.width, y: 800 / bounds.height)
+        // PDFKit can expose a blank page before any content is ready.
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(bounds)
+        let placeholder = filtered(ctx)
+        precondition((20...40).contains(placeholder[0]) && placeholder[3] == 255)
+        view.draw(page, to: ctx)
+        let pixels = filtered(ctx)
+        var paper = 0, ink = 0, red = 0
+        for i in stride(from: 0, to: 600 * 800 * 4, by: 4) {
+            if pixels[i] == placeholder[0] { paper += 1 }
+            if pixels[i] > 190 && pixels[i+1] > 190 { ink += 1 }
+            if pixels[i] > 240 && pixels[i+1] < 10 { red += 1 }
+        }
+        if vector {
+            // A partial redraw at 2x must match the corresponding full-page pixels.
+            let tile = CGContext(data: nil, width: 200, height: 200, bitsPerComponent: 8,
+                                 bytesPerRow: 800, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            tile.translateBy(x: -80, y: -40)
+            tile.scaleBy(x: 2, y: 2)
+            tile.setFillColor(gray: 1, alpha: 1)
+            tile.fill(bounds)
+            view.draw(page, to: tile)
+            let sample = filtered(tile)
+            for row in 0..<200 {
+                let start = (560 + row) * 2400 + 80 * 4
+                precondition(pixels[start..<start+800].elementsEqual(sample[row*800..<row*800+800]))
+            }
+        }
+        precondition(paper > 200000 && ink > 10 && (!vector || red > 10000), String(describing: [paper, ink, red, Int(placeholder[0])]))
     }
 }
