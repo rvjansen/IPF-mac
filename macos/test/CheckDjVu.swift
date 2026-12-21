@@ -1,6 +1,14 @@
 import Foundation
 
 @main struct CheckDjVu {
+    static func pixels(_ book: Book, _ index: Int) async -> Data {
+        var width = 0, height = 0
+        var bits: Int32 = 0
+        let image = inf_djvu_raster(book.handle, index, &width, &height, &bits)
+        precondition(bits == 24)
+        return Data(bytesNoCopy: image!, count: width * height * 3, deallocator: .free)
+    }
+
     @MainActor static func main() async throws {
         let portrait = CGSize(width: 2760, height: 4490)
         let viewport = CGSize(width: 700, height: 600)
@@ -16,10 +24,28 @@ import Foundation
             precondition(rows.allSatisfy { book.topics.indices.contains($0.index) })
             if path.hasSuffix("bundle.djvu") {
                 precondition(rows.map(\.level) == [1, 2])
+                precondition(DjVuPage.previewText(book, 0) == "Hello")
+                precondition(DjVuPage.previewText(book, 1) == "Café")
                 let hits = try await book.search("Hello")
                 precondition(hits.first?.index == 0)
                 let md = String(decoding: try await book.markdown(), as: UTF8.self)
                 precondition(md.contains("Café"))
+            }
+            if path.hasSuffix("bundle.djvu") {
+                // Check simultaneous decodes with different page rotations.
+                let decoder = DjVuDecoder.shared
+                let original = await decoder.render(book, 0)
+                await decoder.prefetch(book, 1)
+                let warmed = await decoder.render(book, 1)
+                let again = await decoder.render(book, 1)
+                precondition(original != nil && warmed != nil && warmed === again)
+                for _ in 0..<12 {
+                    async let first = pixels(book, 0)
+                    async let second = pixels(book, 1)
+                    let (a, b) = await (first, second)
+                    precondition(a == original!.dataProvider!.data! as Data)
+                    precondition(b == warmed!.dataProvider!.data! as Data)
+                }
             }
             for i in Set([0, book.topics.count / 2, book.topics.count-1]) {
                 let image = await DjVuDecoder.shared.render(book, i)

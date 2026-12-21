@@ -13,6 +13,14 @@ static inf_book *open_book(const char *file) {
     return b;
 }
 
+static void check_progress(void *context,const unsigned char *pixels,size_t w,size_t h,int bits) {
+    int *frames = context;
+    assert(w==8 && h==8 && bits==1);
+    assert(pixels[1]==175 && pixels[2]==143 && pixels[3]==175);
+    assert(pixels[7]==(*frames==0 ? 255 : 254));
+    ++*frames;
+}
+
 int main(int argc, char **argv) {
     assert(argc == 8);
     inf_book *scan = open_book(argv[5]);
@@ -20,8 +28,10 @@ int main(int argc, char **argv) {
     assert(!strcmp(inf_get_page(scan,0)->text,"Hello"));
     size_t width, height;
     int bits;
-    unsigned char *packed = inf_djvu_raster(scan,0,&width,&height,&bits);
-    const unsigned char expected[] = {255,175,143,175,255,255,255,255};
+    int frames = 0;
+    unsigned char *packed = inf_djvu_progressive(scan,0,&width,&height,&bits,check_progress,&frames);
+    assert(frames==2);
+    const unsigned char expected[] = {255,175,143,175,255,255,255,254};
     assert(packed && bits==1 && width==8 && height==8 && !memcmp(packed,expected,8));
     free(packed);
     inf_close(scan);

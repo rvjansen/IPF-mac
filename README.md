@@ -125,7 +125,15 @@ especially sections 8 and 11–13.
 
 Pages fit the viewing area automatically. Use the size controls to zoom
 relative to that fit. Full-resolution monochrome scans use a one-bit cache
-and the viewer prepares the next page after navigation settles. A dense cover or a large shared dictionary can
+and the viewer starts preparing the next page after 250 ms on the current
+page. A separate background worker can decode it while the visible page
+is still rendering. Both workers reuse the same read-only symbol dictionary
+once decoded. If you advance during preloading, the viewer uses the work
+already in progress. If decoding takes
+longer than 100 ms, the viewer shows embedded OCR as plain text until
+the scan is ready. Without OCR, it paints symbols as they arrive, with previews spaced at
+least 160 ms apart after an initial 200 ms delay. Only the completed
+raster enters the cache. A dense cover or a large shared dictionary can
 take several seconds on first access. The viewer caches recently viewed
 images and the engine reuses the most recent shared dictionary.
 The prototype handles bundled version 1 directories and local numeric

@@ -32,11 +32,22 @@ extern const rxvm_forge_package_v1 rxforge_pkg_inf_layout, rxforge_pkg_boo_layou
     rxforge_pkg_classlib, rxforge_pkg_bitmap, rxforge_pkg_pdf_reader, rxforge_pkg_djvu_reader;
 
 typedef struct { char **v; int n, cap, error; size_t bytes; } fields;
+typedef struct { fields entries; int offset, refs; } djvu_dictionary;
+#ifdef _WIN32
+typedef SRWLOCK djvu_lock;
+#define lock_dict(b) AcquireSRWLockExclusive(&(b)->lock)
+#define unlock_dict(b) ReleaseSRWLockExclusive(&(b)->lock)
+#else
+typedef pthread_mutex_t djvu_lock;
+#define lock_dict(b) pthread_mutex_lock(&(b)->lock)
+#define unlock_dict(b) pthread_mutex_unlock(&(b)->lock)
+#endif
 struct inf_book {
     inf_bookmark *bookmarks;
     size_t bookmark_count;
-    fields dictionary;
-    int dict_offset;
+    struct djvu_canvas *canvas;
+    djvu_dictionary *dictionary;
+    djvu_lock lock;
     char *path, *layout, *title;
     int boo, pdf, djvu;
     size_t total;
@@ -131,6 +142,8 @@ limit:
     return -1;
 }
 
+static int collect_djvu(int, const char *, size_t, void *);
+
 static int run_module(inf_book *b, const rxvm_forge_package_v1 *module, int argc, char **args) {
     const rxvm_forge_package_v1 *packages[] = { module, &rxforge_pkg_library, &rxforge_pkg_classlib };
     rxvm_context ctx;
@@ -157,6 +170,7 @@ static int run_module(inf_book *b, const rxvm_forge_package_v1 *module, int argc
         rxldmodp(&ctx) == -1) goto done;
     ctx.active.output_writer = module == &rxforge_pkg_inf_reader ? collect : collect_lines;
     if (module == &rxforge_pkg_bitmap) ctx.active.output_writer = collect_pixels;
+    if (b->canvas) ctx.active.output_writer = collect_djvu;
     ctx.active.output_userdata = b;
     rc = rxvm_run(&ctx, argc, args);
 done:
@@ -540,6 +554,11 @@ inf_book *inf_open(const char *path, int *status) {
     b->pdf = suffix && !strcasecmp(suffix,".pdf");
     b->djvu = suffix && (!strcasecmp(suffix,".djvu") || !strcasecmp(suffix,".djv"));
     if (b->djvu) {
+#ifdef _WIN32
+        InitializeSRWLock(&b->lock);
+#else
+        if (pthread_mutex_init(&b->lock,NULL)) { b->djvu = 0; goto done; }
+#endif
         if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
         push(&a,strdup(path));
         rc = a.error;
@@ -588,6 +607,15 @@ done:
     return b;
 }
 
+// One reference for the book cache and one for each active decode.
+// Call under the book lock, or after all decodes finish at close.
+static void release_dictionary(djvu_dictionary *d) {
+    if (d && !--d->refs) {
+        clear_fields(&d->entries);
+        free(d);
+    }
+}
+
 void inf_close(inf_book *b) {
     if (!b) return;
     if (b->source) fclose(b->source);
@@ -598,7 +626,10 @@ void inf_close(inf_book *b) {
         free((void *)p->blocks);
         free((void *)p->text);
     }
-    clear_fields(&b->dictionary);
+    release_dictionary(b->dictionary);
+#ifndef _WIN32
+    if (b->djvu) pthread_mutex_destroy(&b->lock);
+#endif
     free(b->bookmarks);
     free(b->pages);
     free(b->layout);
@@ -782,139 +813,197 @@ char *inf_markdown(const inf_book *book) {
     return render_markdown(&a);
 }
 
-/* The cREXX decoder emits a bitmap once per symbol, then placements
-   relative to the upper left corner. Paint the mask with its optional palette. */
-static unsigned char *djvu_render(inf_book *b,size_t index,size_t *width,size_t *height,
-                                  int *bits_per_pixel) {
+/* Consume JB2 records as they are decoded. Only one unfinished line, the
+   symbol library and the current canvas need to stay live. */
+typedef struct { int w,h; char *bits; int owned; } djvu_symbol;
+typedef struct djvu_canvas {
+    inf_book *book;
+    djvu_dictionary *dictionary;
+    int w,h,rotation,saving,packed;
+    size_t cols,rows,stride,work,remaining;
+    int count,placements;
+    djvu_symbol *symbols;
+    char *colors;
+    unsigned char *image;
+    inf_djvu_progress progress;
+    void *context;
+} djvu_canvas;
+
+static int djvu_record(djvu_canvas *r,char *line,size_t length,int cached) {
+    fields *cache = r->dictionary ? &r->dictionary->entries : NULL;
+    if (r->saving && !strcmp(line,"D")) {
+        r->saving = 0;
+        // Publish immutable symbols before decoding the rest of the page.
+        release_dictionary(r->book->dictionary);
+        r->book->dictionary = r->dictionary;
+        r->dictionary->refs++;
+        unlock_dict(r->book);
+        return INF_OK;
+    }
+    if (!strncmp(line,"C ",2)) {
+        if (r->colors || r->image) return INF_INVALID;
+        r->colors = strdup(line+2);
+        r->remaining = length-2;
+        r->packed = 0;
+        return r->colors ? INF_OK : INF_LIMIT;
+    }
+    int x,y,id,n=0;
+    if (sscanf(line,"S %d %d %*d %*d %*d %*d %n",&x,&y,&n)==2 && n>0) {
+        if (x<0 || y<0 || (size_t)x*y != length-n) return INF_INVALID;
+        djvu_symbol *more = grow(r->symbols,r->count,sizeof(*more));
+        if (!more) return INF_LIMIT;
+        r->symbols = more;
+        if (r->saving) {
+            push(cache,strdup(line));
+            if (cache->error) return cache->error;
+            line = cache->v[cache->n-1];
+            cached = 1;
+        }
+        // Dictionary lines are owned by the book. Page symbols live until
+        // the end of this run, even when the VM reuses its line buffer.
+        char *bits = cached ? line+n : strdup(line+n);
+        if (!bits) return INF_LIMIT;
+        r->symbols[r->count++] = (djvu_symbol){x,y,bits,!cached};
+        return INF_OK;
+    }
+    if (sscanf(line,"P %d %d %d",&id,&x,&y)!=3 || id<1 || id>r->count) return INF_INVALID;
+    djvu_symbol mark = r->symbols[id-1];
+    unsigned int ink = 0;
+    if (r->remaining >= 6) {
+        if (sscanf(r->colors+6*r->placements,"%6x",&ink)!=1) return INF_INVALID;
+        r->remaining -= 6;
+    }
+    r->work += (size_t)mark.w*mark.h;
+    if (r->work>128*1024*1024) return INF_LIMIT;
+    int w=r->w, h=r->h, rotation=r->rotation, mono=r->packed;
+    int swap = rotation == 5 || rotation == 6;
+    size_t cols = r->cols;
+    if (!r->image) {
+        r->stride = mono ? (cols+7)/8 : cols*3;
+        r->image = malloc(r->stride*r->rows);
+        if (!r->image) return INF_LIMIT;
+        memset(r->image,255,r->stride*r->rows);
+    }
+    unsigned char *image = r->image;
+    size_t stride = r->stride;
+    for (int j=0; j<mark.h; j++) {
+        if ((unsigned)(y+j)>=(unsigned)h) continue;
+        if (mono && rotation != 2 && !swap) {
+            unsigned char *row = image+(y+j)*stride;
+            const char *bits = mark.bits+j*mark.w;
+            for (int i=0; i<mark.w; i++) {
+                unsigned col = x+i;
+                if (col<cols && bits[i]=='1') row[col/8] &= ~(128u >> (col%8));
+            }
+            continue;
+        }
+        for (int i=0; i<mark.w; i++)
+            if ((unsigned)(x+i)<(unsigned)w && mark.bits[j*mark.w+i]=='1') {
+                int col = x+i, row = y+j, offset = row*w+col;
+                if (rotation == 2) offset = w*h-1-offset;
+                if (rotation == 5) offset = col*h+h-1-row;
+                if (rotation == 6) offset = (w-1-col)*h+row;
+                if (mono) {
+                    size_t c = offset%cols;
+                    image[(offset/cols)*stride+c/8] &= ~(128u >> (c%8));
+                    continue;
+                }
+                unsigned char *dst = image+3*offset;
+                dst[0] = ink;
+                dst[1] = ink>>8;
+                dst[2] = ink>>16;
+            }
+    }
+    r->placements++;
+    if (r->progress) r->progress(r->context,image,cols,r->rows,mono ? 1 : 24);
+    return INF_OK;
+}
+
+static int collect_djvu(int stream,const char *bytes,size_t length,void *userdata) {
+    inf_book *out = userdata;
+    if (stream!=1 || out->error) return out->error ? -1 : 0;
+    while (length) {
+        const char *end = memchr(bytes,'\n',length);
+        size_t part = end ? (size_t)(end-bytes) : length;
+        if (collect_lines(stream,bytes,part,out)) return -1;
+        if (!end) break;
+        if (!out->used) { out->error = INF_INVALID; return -1; }
+        out->error = djvu_record(out->canvas,out->text,out->used,0);
+        if (out->error) return -1;
+        out->used = 0;
+        bytes = end+1;
+        length -= part+1;
+    }
+    return 0;
+}
+
+unsigned char *inf_djvu_progressive(inf_book *b,size_t index,size_t *width,size_t *height,
+                                   int *bits,inf_djvu_progress progress,void *context) {
     const inf_page *page = inf_get_page(b,index);
     if (!page || !b->djvu || !page->drawing || !width || !height) return NULL;
     int w,h,rotation,dict;
     if (sscanf(page->drawing,"%d %*d %*d %*d %d %d %*d %*d %d",&dict,&w,&h,&rotation)!=4 ||
         w<1 || h<1 || (size_t)w*h>64000000) return NULL;
-    char *args[] = {b->path,(char *)page->drawing,NULL};
-    inf_book out = {0};
-    typedef struct { int w,h; char *bits; } symbol;
-    symbol *symbols = NULL;
-    unsigned char *image = NULL;
-    int count = 0, placements = 0;
-    size_t work = 0;
-    fields *cache = &b->dictionary;
-    int reuse = dict && dict == b->dict_offset && cache->n > 2;
-    if (reuse) {
-        free(cache->v[1]);
-        cache->v[1] = strdup(page->drawing);
-        if (!cache->v[1]) goto fail;
-    }
-    if (run_module(&out,&rxforge_pkg_djvu_reader,reuse ? cache->n : 2,
-                   reuse ? cache->v : args) || !out.text) goto fail;
-    int saving = dict && !reuse;
-    if (saving) {
-        b->dict_offset = 0;
-        clear_fields(cache);
-        *cache = (fields){0};
-        push(cache,strdup(b->path));
-        push(cache,strdup(page->drawing));
-    }
     int swap = rotation == 5 || rotation == 6;
-    size_t cols = swap ? h : w, rows = swap ? w : h;
-    // Palette records precede all shapes. Preserve the RGB API for callers
-    // that require it, but let the viewer cache uncoloured pages as bits.
-    int mono = bits_per_pixel && strncmp(out.text,"C ",2);
-    size_t stride = mono ? (cols+7)/8 : cols*3;
-    image = malloc(stride*rows);
-    if (!image) goto fail;
-    memset(image,255,stride*rows);
-    const char *colors = NULL;
-    size_t remaining = 0;
-    // Already decoded symbols stay in the host. Read those records first,
-    // then append the page-specific symbols and draw their placements.
-    char *next = out.text;
-    int cached = reuse ? 2 : cache->n;
-    while ((reuse && cached < cache->n) || *next) {
-        char *line, *end;
-        if (reuse && cached < cache->n) {
-            line = cache->v[cached++];
-            end = line+strlen(line);
+    djvu_canvas r = {.book=b, .w=w, .h=h, .rotation=rotation,
+                     .cols=swap ? h : w, .rows=swap ? w : h, .packed=bits!=NULL,
+                     .progress=progress, .context=context};
+    inf_book out = {.canvas=&r};
+    char *args[] = {b->path,(char *)page->drawing,NULL};
+    char **cached = NULL;
+    int argc = 2, ok = 0;
+    if (dict) {
+        lock_dict(b);
+        if (b->dictionary && b->dictionary->offset == dict) {
+            r.dictionary = b->dictionary;
+            r.dictionary->refs++;
+            unlock_dict(b);
+            fields *entries = &r.dictionary->entries;
+            argc += entries->n;
+            cached = calloc(argc+1,sizeof(*cached));
+            if (!cached) goto done;
+            cached[0] = args[0];
+            cached[1] = args[1];
+            for (int i=0; i<entries->n; i++) {
+                char *line = entries->v[i];
+                cached[i+2] = line;
+                if (djvu_record(&r,line,strlen(line),1)) goto done;
+            }
         } else {
-            line = next;
-            end = strchr(line,'\n');
-            if (!end) goto fail;
-            *end = 0;
-            next = end+1;
+            // Hold the lock only through dictionary construction (record D).
+            r.saving = 1;
+            r.dictionary = calloc(1,sizeof(*r.dictionary));
+            if (!r.dictionary) goto done;
+            r.dictionary->refs = 1;
+            r.dictionary->offset = dict;
         }
-        int x,y,id,n=0;
-        if (saving && !strcmp(line,"D")) {
-            saving = 0;
-            if (!cache->error) b->dict_offset = dict;
-        } else if (!strncmp(line,"C ",2)) {
-            colors = line+2;
-            remaining = end-colors;
-        } else if (sscanf(line,"S %d %d %*d %*d %*d %*d %n",&x,&y,&n)==2 && n>0) {
-            if (x<0 || y<0 || (size_t)x*y != (size_t)(end-line-n)) goto fail;
-            if (saving) push(cache,strdup(line));
-            symbol *more = grow(symbols,count,sizeof(*symbols));
-            if (!more) goto fail;
-            symbols = more;
-            symbols[count++] = (symbol){x,y,line+n};
-        } else if (sscanf(line,"P %d %d %d",&id,&x,&y)==3 && id>0 && id<=count) {
-            symbol mark = symbols[id-1];
-            unsigned int ink = 0;
-            if (remaining >= 6) {
-                if (sscanf(colors,"%6x",&ink)!=1) goto fail;
-                colors += 6;
-                remaining -= 6;
-            }
-            work += (size_t)mark.w*mark.h;
-            if (work>128*1024*1024) goto fail;
-            for (int j=0; j<mark.h; j++) {
-                if ((unsigned)(y+j)>=(unsigned)h) continue;
-                if (mono && rotation != 2 && !swap) {
-                    unsigned char *row = image+(y+j)*stride;
-                    const char *bits = mark.bits+j*mark.w;
-                    for (int i=0; i<mark.w; i++) {
-                        unsigned col = x+i;
-                        if (col<cols && bits[i]=='1') row[col/8] &= ~(128u >> (col%8));
-                    }
-                    continue;
-                }
-                for (int i=0; i<mark.w; i++)
-                    if ((unsigned)(x+i)<(unsigned)w && mark.bits[j*mark.w+i]=='1') {
-                        int col = x+i, row = y+j, offset = row*w+col;
-                        if (rotation == 2) offset = w*h-1-offset;
-                        if (rotation == 5) offset = col*h+h-1-row;
-                        if (rotation == 6) offset = (w-1-col)*h+row;
-                        if (mono) {
-                            size_t c = offset%cols;
-                            image[(offset/cols)*stride+c/8] &= ~(128u >> (c%8));
-                            continue;
-                        }
-                        unsigned char *dst = image+3*offset;
-                        dst[0] = ink;
-                        dst[1] = ink>>8;
-                        dst[2] = ink>>16;
-                    }
-            }
-            placements++;
-        } else goto fail;
     }
-    if (!placements) goto fail;
-    if (bits_per_pixel) *bits_per_pixel = mono ? 1 : 24;
-    *width = cols;
-    *height = rows;
+    if (run_module(&out,&rxforge_pkg_djvu_reader,argc,cached ? cached : args) ||
+        out.used || r.saving || !r.placements) goto done;
+    if (bits) *bits = r.packed ? 1 : 24;
+    *width = r.cols;
+    *height = r.rows;
+    ok = 1;
+done:
+    for (int i=0; i<r.count; i++)
+        if (r.symbols[i].owned) free(r.symbols[i].bits);
     free(out.text);
-    free(symbols);
-    return image;
-fail:
-    free(image);
-    free(out.text);
-    free(symbols);
-    return NULL;
+    free(r.symbols);
+    free(cached);
+    if (dict) {
+        if (!r.saving) lock_dict(b);
+        release_dictionary(r.dictionary);
+        unlock_dict(b);
+    }
+    free(r.colors);
+    if (!ok) { free(r.image); return NULL; }
+    return r.image;
 }
 
 unsigned char *inf_djvu_image(inf_book *b,size_t index,size_t *width,size_t *height) {
-    return djvu_render(b,index,width,height,NULL);
+    return inf_djvu_progressive(b,index,width,height,NULL,NULL,NULL);
 }
 
 unsigned char *inf_djvu_raster(inf_book *b,size_t index,size_t *width,size_t *height,int *bits) {
-    return djvu_render(b,index,width,height,bits);
+    return inf_djvu_progressive(b,index,width,height,bits,NULL,NULL);
 }

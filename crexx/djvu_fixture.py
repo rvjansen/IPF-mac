@@ -11,7 +11,8 @@ def chunk(tag, data):
 def page(text, rotation, color=True):
     info = struct.pack(">HHBBHBB", 8, 8, 26, 0, 0x2c01, 22, rotation)
     # JB2 start(8,8), non-symbol H at (2,7) with rows 101/111/101, end.
-    mask = bytes.fromhex("8ee6746b0b18897f")
+    # The monochrome variant also places a single pixel at bottom right.
+    mask = bytes.fromhex("8ee6746b0b18897f" if color else "8ee6746b0b1deb7f7e47")
     # FGbz, one red BGR entry, one placement, BZZ index zero.
     palette = bytes.fromhex("8000010000ff000001 fffffc849dbfffffffff")
     return chunk(b"FORM", b"DJVU" + chunk(b"INFO", info) + chunk(b"Sjbz", mask)

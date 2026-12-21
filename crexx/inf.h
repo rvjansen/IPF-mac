@@ -51,6 +51,12 @@ unsigned char *inf_djvu_image(inf_book *, size_t index, size_t *width, size_t *h
 /* As above, returning either packed 1-bit gray (MSB first, byte-aligned
    rows, 1 means white) or RGB24. The final parameter receives 1 or 24. */
 unsigned char *inf_djvu_raster(inf_book *, size_t index, size_t *width, size_t *height, int *bits);
+/* Synchronous callbacks borrow the current raster until they return.
+   The caller owns the final raster, as for inf_djvu_raster. */
+typedef void (*inf_djvu_progress)(void *context, const unsigned char *pixels,
+                                  size_t width, size_t height, int bits);
+unsigned char *inf_djvu_progressive(inf_book *, size_t index, size_t *width, size_t *height,
+                                   int *bits, inf_djvu_progress, void *context);
 int inf_is_pdf(const inf_book *);
 int inf_is_boo(const inf_book *);
 const inf_page *inf_get_page(const inf_book *, size_t index);
