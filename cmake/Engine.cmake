@@ -1,0 +1,98 @@
+# Keep the package list and runtime order in sync with crexx/engine.mk and forge.mk.
+if(EXISTS "${CREXX_BIN}/librxstdlib_forge.a")
+    set(stdlib "${CREXX_BIN}/librxstdlib_forge.a")
+elseif(EXISTS "${CREXX_BIN}/rxstdlib_forge.lib")
+    set(stdlib "${CREXX_BIN}/rxstdlib_forge.lib")
+else()
+    message(FATAL_ERROR "No forged standard library in ${CREXX_BIN}. Set CREXX_BIN to an LLVM-enabled cREXX build with rxvm_jit_orc and rxstdlib_forge, or use -DCRXVIEW_ENGINE=OFF.")
+endif()
+enable_language(C)
+find_package(ZLIB REQUIRED)
+set(CREXX_SRC "$ENV{CREXX_SRC}" CACHE PATH "Source tree for the cREXX build")
+if(NOT CREXX_SRC AND EXISTS "${crexx_home}/CMakeCache.txt")
+    file(STRINGS "${crexx_home}/CMakeCache.txt" home REGEX "^CMAKE_HOME_DIRECTORY:INTERNAL=")
+    string(REPLACE "CMAKE_HOME_DIRECTORY:INTERNAL=" "" CREXX_SRC "${home}")
+endif()
+if(NOT EXISTS "${CREXX_SRC}/interpreter/rxvml/rxvm.h")
+    message(FATAL_ERROR "Set CREXX_SRC to the cREXX source tree matching CREXX_BIN.")
+endif()
+
+set(packages)
+foreach(name inf_reader boo_reader inf_layout boo_layout djvu_reader pdf_reader bitmap inf2ipf markdown)
+    set(source "${PROJECT_SOURCE_DIR}/crexx/${name}.crexx")
+    set(archive "${PROJECT_BINARY_DIR}/lib${name}.a")
+    set(extra)
+    if(name STREQUAL "boo_layout")
+        set(extra "${CREXX_BIN}/classlib.rxbin")
+    endif()
+    add_custom_command(OUTPUT "${archive}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${source}" "${name}.crexx"
+        COMMAND ${crexx_env} "${CREXX_BIN}/rxc${CMAKE_EXECUTABLE_SUFFIX}" "${name}"
+        COMMAND ${crexx_env} "${CREXX_BIN}/rxas${CMAKE_EXECUTABLE_SUFFIX}" "${name}"
+        COMMAND ${crexx_env} "${CREXX_BIN}/rxforge${CMAKE_EXECUTABLE_SUFFIX}" --emit-lib
+                -o "${archive}" "${name}.rxbin" ${extra}
+        DEPENDS "${source}" ${extra} "${CREXX_BIN}/rxforge${CMAKE_EXECUTABLE_SUFFIX}"
+        VERBATIM)
+    list(APPEND packages "${archive}")
+endforeach()
+add_custom_target(forge-packages DEPENDS ${packages})
+
+add_library(inf STATIC crexx/inf.c crexx/project.c)
+add_dependencies(inf forge-packages)
+set_target_properties(inf PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11)
+target_include_directories(inf PUBLIC crexx PRIVATE "${crexx_home}/generated")
+foreach(dir interpreter interpreter/jit interpreter/rxvmplugin assembler binutils/include rxpa
+        platform third_party/avl_tree third_party/utf8 interpreter/rxvml
+        interpreter/rxvmplugin/rxvmplugins/mc_decimal/decnumber)
+    target_include_directories(inf PRIVATE "${CREXX_SRC}/${dir}")
+endforeach()
+target_link_libraries(inf PRIVATE ${packages} "${stdlib}")
+foreach(lib rxvml rxpashim rxvmplugin rxvmref rxvmmemory rxbin platform
+        rxvm_mc_decimal_manual decnumber avl_tree rxpa)
+    find_file(runtime_${lib} NAMES "${lib}.lib" "lib${lib}.a" "${lib}.a"
+              PATHS "${CREXX_BIN}" NO_DEFAULT_PATH REQUIRED)
+    target_link_libraries(inf PRIVATE "${runtime_${lib}}")
+endforeach()
+target_link_libraries(inf PRIVATE ZLIB::ZLIB)
+if(WIN32)
+    target_link_libraries(inf PRIVATE ws2_32 bcrypt crypt32 advapi32 secur32 userenv)
+elseif(APPLE)
+    target_link_libraries(inf PRIVATE "-framework Network" "-framework Security" "-framework CoreFoundation" iconv)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(inf PRIVATE m ${CMAKE_DL_LIBS} Threads::Threads)
+endif()
+
+add_executable(inf2ipf crexx/cli.c)
+add_executable(book2md crexx/book2md.c)
+if(APPLE)
+    enable_language(OBJC)
+    target_sources(book2md PRIVATE macos/pdf_text.m)
+    target_compile_options(book2md PRIVATE "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
+    target_link_libraries(book2md PRIVATE "-framework PDFKit" "-framework Foundation")
+endif()
+foreach(cli inf2ipf book2md)
+    target_link_libraries(${cli} PRIVATE inf)
+    set_target_properties(${cli} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${tools}>")
+endforeach()
+add_custom_target(engine DEPENDS rxipfc inf2ipf book2md)
+
+if(BUILD_TESTING)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_executable(engine-test crexx/check.c)
+    target_link_libraries(engine-test PRIVATE inf)
+    target_compile_options(engine-test PRIVATE "$<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>")
+    foreach(format pdf djvu)
+        add_test(NAME ${format}-fixtures COMMAND Python3::Interpreter
+            "${PROJECT_SOURCE_DIR}/crexx/${format}_fixture.py" "${PROJECT_BINARY_DIR}")
+        set_tests_properties(${format}-fixtures PROPERTIES FIXTURES_SETUP documents)
+    endforeach()
+    set(inputs pages.pdf cycle.pdf encrypted.pdf vector.pdf single.djv bundle.djvu truncated.djvu)
+    list(TRANSFORM inputs PREPEND "${PROJECT_BINARY_DIR}/")
+    add_test(NAME engine-api COMMAND engine-test ${inputs} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(engine-api PROPERTIES FIXTURES_REQUIRED documents)
+    foreach(check export markdown)
+        add_test(NAME engine-${check} COMMAND Python3::Interpreter "crexx/test_${check}.py" "${tools}"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    endforeach()
+endif()

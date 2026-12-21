@@ -9,6 +9,37 @@ Launch the app with `open macos/build/crxview.app`. Without a document,
 crxview opens the [built-in guide](README.ipf). Edit this IPF source and
 run `make viewer` to rebuild the bundled `README.inf`.
 
+## Build with CMake
+
+On Windows ARM64, use Visual Studio 2022 with the ARM64 C++ tools, CMake
+3.25 or newer, Ninja, WinUI and the .NET 9 SDK. From PowerShell in the
+repository root, use the local cREXX build in `%USERPROFILE%\crexx_release`:
+
+```powershell
+.\crexx-env.ps1
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --build build --target run-viewer
+```
+
+The Windows build produces `build/bin/rxipfc.exe` via `crexx -native` and
+`build/viewer/Release/CrxView.exe` via the [WinUI build](windows/README.md).
+Use `--target rxipfc` or `--target viewer` to build either separately.
+`--target viewer-check` runs the extended document checks with Python 3.
+The viewer continues to run its reader bytecode with `rxvm.exe`.
+
+The optional native `engine` target builds the C bridge, forged reader
+packages, `inf2ipf`, `book2md` and `rxipfc`. It needs zlib development files
+and a matching cREXX build with the LLVM backend and forged standard library.
+On Windows this target defaults off when that archive is absent. On macOS
+and Linux it defaults on. To enable it explicitly, configure with
+`-DCRXVIEW_ENGINE=ON -DCREXX_BIN=/path/to/crexx/build/bin`. CMake reads
+`CREXX_SRC` from the adjacent cREXX CMake cache unless overridden.
+Use `-DCRXVIEW_VIEWER=OFF` for a tools-only build. Native engine tests
+require Python 3 and can be disabled with `-DBUILD_TESTING=OFF`.
+The macOS SwiftUI app still builds with Make.
+
 ## Compile a book in pure crexx
 
 [rxipfc](crexx/compiler/rxipfc.crexx) is a native compiler for IPF sources that writes OS/2 INF and HLP books.
