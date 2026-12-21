@@ -254,7 +254,8 @@ zp: procedure = .int
       s[1] = z
       return bit
     end
-    z = min(z,24576+(z+a)/4)
+    ceiling = 24576+(z+a)/4
+    if z > ceiling then z = ceiling
   end
   if z > c then do
     bit = 1-bit
@@ -338,7 +339,8 @@ bzz: procedure = .string
           slot = slot+1
         end
       end
-      prev = min(2,slot-1)
+      prev = slot-1
+      if prev > 2 then prev = 2
       v = mtf[slot]
       symbol[i] = v
       rank[i] = counts[v+1]
@@ -494,9 +496,15 @@ num: procedure = .int
 jb: procedure = .int
   arg b = .binary, expose s = .int[], dict = .int, ds = .int, mask = .int, ms = .int, width = .int, height = .int, expose cached = .string[]
   pixels = .int[]
+  black = 0
+  ctx = 0
+  whitePixel = '0'
+  blackPixel = '1'
   glyphs = .string[]
   model = .int[]
   work = 0
+  shiftX = 0
+  shiftY = 0
   delta = 0
   center = 0
   v = 0
@@ -603,6 +611,8 @@ jb: procedure = .int
           pixels[j] = 0
         end
         if ref > 0 then do
+          shiftX = (wide[ref]+1)/2-(w+1)/2
+          shiftY = tall[ref]/2-h/2
           delta = wide[ref]+4
           center = 2*delta+3
           area = delta*(tall[ref]+4)
@@ -620,6 +630,11 @@ jb: procedure = .int
             end
           end
         end
+        /* Pixel contexts are below the JB2 number trees. Keep the ZP
+           interval and fast-path threshold local between renormalizations. */
+        interval = s[1]
+        fence = s[2]
+        if fence > 32767 then fence = 32767
         bits = ''
         xmin = w
         xmax = -1
@@ -629,20 +644,22 @@ jb: procedure = .int
           current = (v%3)*pitch+3
           prior = ((v+2)%3)*pitch+3
           older = ((v+1)%3)*pitch+3
+          /* Slide the three context rows, adding only new neighbours. */
+          topBits = pixels[older]
+          priorBits = pixels[prior]*2+pixels[prior+1]
+          leftBits = 0
+          ry = v+shiftY
           do u = 0 to w-1
             at = current+u
-            above = prior+u
-            ctx = pixels[above-1]*4+pixels[above]*2+pixels[above+1]
             if ref = 0 then do
-              top = older+u
-              ctx = ctx*8+pixels[above-2]*64+pixels[above+2]*4+pixels[at-2]*2+pixels[at-1]
-              ctx = ctx+pixels[top-1]*512+pixels[top]*256+pixels[top+1]*128
-              ctx = ctx+2
+              topBits = (topBits%4)*2+pixels[older+u+1]
+              priorBits = (priorBits%16)*2+pixels[prior+u+2]
+              ctx = 2+topBits*128+priorBits*4+leftBits
             end
             else do
-              ctx = ctx*256+pixels[at-1]*128
-              rx = u+(wide[ref]+1)/2-(w+1)/2
-              ry = v+tall[ref]/2-h/2
+              above = prior+u
+              ctx = pixels[above-1]*1024+pixels[above]*512+pixels[above+1]*256+pixels[at-1]*128
+              rx = u+shiftX
               if rx >= -1 & rx <= wide[ref] & ry >= -1 & ry <= tall[ref] then do
                 r = center+rx+ry*delta
                 ctx = ctx+model[r-delta]*64+model[r-1]*32+model[r]*16+model[r+1]*8
@@ -650,18 +667,34 @@ jb: procedure = .int
               end
               ctx = ctx+1026
             end
-            black = zp(b,s,ctx)
-            pixels[at] = black
-            if black then do
-              xmin = min(xmin,u)
-              xmax = max(xmax,u)
-              ymin = min(ymin,v)
-              ymax = max(ymax,v)
+            state = s[1100+ctx]
+            split = interval+s[10+4*state]
+            if split <= fence then do
+              interval = split
+              black = state%2
             end
-            digit = d2c(48+black)
-            assembler append bits,digit
+            else do
+              s[1] = interval
+              black = zp(b,s,ctx)
+              interval = s[1]
+              fence = s[2]
+              if fence > 32767 then fence = 32767
+            end
+            pixels[at] = black
+            leftBits = (leftBits%2)*2+black
+            if black then do
+              if u < xmin then xmin = u
+              if u > xmax then xmax = u
+              if v < ymin then ymin = v
+              ymax = v
+              assembler append bits,blackPixel
+            end
+            else do
+              assembler append bits,whitePixel
+            end
           end
         end
+        s[1] = interval
         if xmax < 0 then do
           xmin = 0
           ymin = 0
@@ -698,7 +731,17 @@ jb: procedure = .int
         end
         else do
           x = rightEdge+num(b,s,10,-262143,262142)
-          y = y1+y2+y3-min(y1,y2,y3)-max(y1,y2,y3)+num(b,s,11,-262143,262142)
+          /* Clamp y3 between y1 and y2 to obtain the median baseline. */
+          low = y1
+          high = y2
+          if y1 > y2 then do
+            low = y2
+            high = y1
+          end
+          y = y3
+          if y < low then y = low
+          if y > high then y = high
+          y = y+num(b,s,11,-262143,262142)
           y3 = y2
           y2 = y1
           y1 = y
