@@ -1,4 +1,8 @@
 using CrxView;
+var paper = new Raster(4, 1, [255,255,255,255, 0,0,0,255, 128,128,128,255, 0,0,255,255]);
+paper.ApplyNightMode(default);
+if (!paper.Pixels.SequenceEqual(new byte[] {30,30,30,255, 226,226,226,255, 128,128,128,255, 0,0,255,255}))
+    throw new Exception("Night mode paper, ink, gray or color mismatch");
 var folder = "../crexx/compiler/test/reference";
 var books = new Dictionary<string,Book>();
 foreach (var path in Directory.GetFiles(folder, "*.inf"))
@@ -45,6 +49,9 @@ if (args.Contains("--documents"))
         int pixel = 4 * (topic.Index == 0 ? 9 : 14);
         if (image.Width != 8 || image.Height != 8 || !image.Pixels.AsSpan(pixel, 4).SequenceEqual(new byte[] {0,0,255,255}))
             throw new Exception("DjVu palette or rotation");
+        image.ApplyNightMode(default);
+        if (image.Pixels[0] != 30 || image.Pixels[pixel + 2] != 255 || image.Pixels[pixel] != 0)
+            throw new Exception("DjVu night mode palette");
     }
     try { await Open("truncated.djvu"); throw new Exception("Accepted truncated DjVu"); }
     catch (InvalidDataException) { }

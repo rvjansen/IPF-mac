@@ -2,8 +2,13 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Input;
+using Windows.System;
+using Windows.UI.Core;
 using Windows.Storage.Pickers;
 using Windows.Data.Pdf;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -22,11 +27,53 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? rendering;
     private CancellationTokenSource? indexing;
     private static readonly string Module = Path.Combine(AppContext.BaseDirectory, "inf_reader.rxbin");
+    private static readonly string Preference = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "crxview", "appearance.txt");
 
     public MainWindow()
     {
         InitializeComponent();
+        string choice = "Automatic";
+        try { if (File.Exists(Preference)) choice = File.ReadAllText(Preference).Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+        ApplyAppearance(choice == "Dark" ? Dark : choice == "Light" ? Light : Automatic);
+        Root.ActualThemeChanged += (_, _) =>
+        {
+            if (Automatic.IsChecked) ApplyAppearance(Automatic);
+        };
         Closed += (_, _) => lifetime.Cancel();
+    }
+
+    private void SelectAppearance(object sender, RoutedEventArgs args)
+    {
+        var item = (RadioMenuFlyoutItem)sender;
+        ApplyAppearance(item);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Preference)!);
+            File.WriteAllText(Preference, item.Text);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ToolTipService.SetToolTip(Appearance, "Page appearance could not be saved");
+        }
+    }
+
+    private void ApplyAppearance(RadioMenuFlyoutItem item)
+    {
+        item.IsChecked = true;
+        ToolTipService.SetToolTip(Appearance, $"Page appearance — {item.Text}");
+        var theme = item == Automatic ? Root.ActualTheme : item == Dark ? ElementTheme.Dark : ElementTheme.Light;
+        if (Paper.RequestedTheme == theme) return;
+        Paper.RequestedTheme = theme;
+        if (book == null || current < 0 || TextMode.IsChecked == true || lifetime.IsCancellationRequested) return;
+        var topic = book.Topics[current];
+        if (pdf == null && topic.Drawing == null) return;
+        rendering?.Cancel();
+        _ = RenderPage(book, topic, pdf);
     }
 
     private async void OpenBook(object sender, RoutedEventArgs args)
@@ -90,6 +137,12 @@ public sealed partial class MainWindow : Window
             Search.Text = "";
             Populate();
             Navigate(book.Find("").FirstOrDefault()?.Index ?? 0);
+            // Wait for the first list item to be realized after opening a book.
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (lifetime.IsCancellationRequested || book != loaded || Search.FocusState != FocusState.Unfocused) return;
+                FocusTopic();
+            });
             if (document != null) _ = IndexPdf(path, loaded);
         }
         catch (OperationCanceledException) { await ShowError("Reading this book timed out."); }
@@ -147,7 +200,8 @@ public sealed partial class MainWindow : Window
         Notice.Visibility = Visibility.Visible;
         try
         {
-            ImageSource image;
+            bool dark = Paper.RequestedTheme == ElementTheme.Dark;
+            Raster raster;
             if (document != null)
             {
                 using var page = document.GetPage((uint)topic.Index);
@@ -159,21 +213,21 @@ public sealed partial class MainWindow : Window
                     DestinationHeight = (uint)Math.Max(1, page.Size.Height * scale)
                 }).AsTask(token);
                 stream.Seek(0);
-                var bitmap = new BitmapImage();
-                await bitmap.SetSourceAsync(stream);
-                image = bitmap;
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied, new BitmapTransform(),
+                    ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.ColorManageToSRgb);
+                raster = new((int)decoder.PixelWidth, (int)decoder.PixelHeight, pixels.DetachPixelData());
             }
             else
             {
-                var raster = await Task.Run(() => Reader.RenderScan(source.Scan!, topic.Drawing!, Module, token));
-                token.ThrowIfCancellationRequested();
-                var bitmap = new WriteableBitmap(raster.Width, raster.Height);
-                using var pixels = bitmap.PixelBuffer.AsStream();
-                pixels.Write(raster.Pixels);
-                bitmap.Invalidate();
-                image = bitmap;
+                raster = await Task.Run(() => Reader.RenderScan(source.Scan!, topic.Drawing!, Module, token));
             }
+            if (dark) await Task.Run(() => raster.ApplyNightMode(token), token);
             if (token.IsCancellationRequested) return;
+            var image = new WriteableBitmap(raster.Width, raster.Height);
+            using (var buffer = image.PixelBuffer.AsStream()) buffer.Write(raster.Pixels);
+            image.Invalidate();
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PageImage, topic.Title);
             PageImage.Source = image;
             PageImage.Visibility = Visibility.Visible;
@@ -249,6 +303,35 @@ public sealed partial class MainWindow : Window
             Contents.Items.Count == 0 ? "No matching topics" : "Search results";
         Count.Text = query.Length == 0 ? $"{Contents.Items.Count} visible" : $"{Contents.Items.Count} matches";
         syncing = false;
+    }
+
+    private void FocusTopic()
+    {
+        if (Sidebar.Visibility == Visibility.Visible && Contents.SelectedItem is ListViewItem row &&
+            row.Focus(FocusState.Programmatic)) return;
+        Scroll.Focus(FocusState.Programmatic);
+    }
+
+    private void NavigateByKey(object sender, KeyRoutedEventArgs args)
+    {
+        if (book == null || Search.FocusState != FocusState.Unfocused) return;
+        int step = args.Key switch
+        {
+            VirtualKey.Down or VirtualKey.Right or VirtualKey.PageDown => 1,
+            VirtualKey.Up or VirtualKey.Left or VirtualKey.PageUp => -1,
+            _ => 0
+        };
+        static bool Down(VirtualKey key) =>
+            (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
+        if (step == 0 || Down(VirtualKey.Shift) || Down(VirtualKey.Control) || Down(VirtualKey.Menu) ||
+            Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) return;
+
+        args.Handled = true;
+        int next = Contents.SelectedIndex + step;
+        if (Contents.SelectedIndex < 0 && step < 0) next = Contents.Items.Count - 1;
+        if (next < 0 || next >= Contents.Items.Count) return;
+        Contents.SelectedIndex = next;
+        FocusTopic();
     }
 
     private void SelectTopic(object sender, SelectionChangedEventArgs args)

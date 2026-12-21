@@ -4,6 +4,8 @@ This unpackaged C# / WinUI 3 viewer opens OS/2 INF and HLP, IBM BookManager 1.2 
 
 Windows renders PDF pages. The portable reader indexes supported classic PDF content streams in the background. Search is limited to page titles if text extraction fails, including for cross-reference streams. DjVu supports JB2 foreground masks, palettes, rotation and existing OCR. Background photo layers are omitted. INF images remain placeholders. Export and automatic subwindows are unavailable.
 
+Use the **Page appearance** toolbar button to select Automatic, Light or Dark for the reading pane. Automatic follows Windows. The viewer remembers this preference in `%LOCALAPPDATA%\crxview\appearance.txt`. Dark mode adjusts PDF and DjVu paper and ink while retaining saturated colors.
+
 ## Build and launch
 
 Use PowerShell with the ARM64 .NET 9 SDK, Visual Studio 2022 WinUI tools and a Windows SDK. The first GUI build needs access to NuGet.org. The script expects the Windows cREXX build in the sibling directory `crexx_release\bin`. Set `CREXX_BIN` to an absolute path for another installation.
