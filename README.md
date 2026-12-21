@@ -40,6 +40,26 @@ Use `-DCRXVIEW_VIEWER=OFF` for a tools-only build. Native engine tests
 require Python 3 and can be disabled with `-DBUILD_TESTING=OFF`.
 The macOS SwiftUI app still builds with Make.
 
+### Windows ARM64 with LLVM
+
+The following configuration was tested with an ARM64 LLVM 20.1.8 MSVC SDK
+extracted to `build/llvm20`, matching cREXX sources in `../crexx-fork` and
+static zlib installed under `build/zlib`. Use the same MSVC runtime for
+cREXX, LLVM, zlib and the C bridge. This SDK uses `/MT`.
+
+```powershell
+.\crexx-env.ps1
+cmake -S ../crexx-fork -B build/crexx-llvm -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCREXX_ENABLE_JIT=ON -DENABLE_LLAMA=OFF "-DLLVM_DIR=$PWD/build/llvm20/lib/cmake/llvm"
+cmake --build build/crexx-llvm --parallel 8
+.\crexx-env.ps1 .\build\crexx-llvm
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCRXVIEW_ENGINE=ON -DCRXVIEW_VIEWER=OFF "-DZLIB_ROOT=$PWD/build/zlib" -DZLIB_USE_STATIC_LIBS=ON
+cmake --build build/native
+ctest --test-dir build/native --output-on-failure
+```
+
+In Command Prompt use `crexx-env.cmd build\crexx-llvm` to select this build.
+Calling either environment script without arguments selects the original build.
+
 ## Compile a book in pure crexx
 
 [rxipfc](crexx/compiler/rxipfc.crexx) is a native compiler for IPF sources that writes OS/2 INF and HLP books.

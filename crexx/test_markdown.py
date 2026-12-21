@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as work:
     assert subprocess.run([export, book], capture_output=True).returncode
     assert output.read_text(encoding="utf-8") == data
     pdf = tools.parent / "pages.pdf"
-    content = subprocess.check_output([export, pdf, "-"]).decode("utf-8")
+    content = subprocess.check_output([export, pdf, "-"], encoding="utf-8")
     assert "# Page 1\n\nFirst (page) café" in content and "# Page 2\n\nSecond page" in content
     empty = root / "no-text.md"
     assert subprocess.run([export, tools.parent / "no-text.pdf", empty], capture_output=True).returncode

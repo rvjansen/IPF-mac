@@ -40,6 +40,10 @@ add_custom_target(forge-packages DEPENDS ${packages})
 add_library(inf STATIC crexx/inf.c crexx/project.c)
 add_dependencies(inf forge-packages)
 set_target_properties(inf PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11)
+if(MSVC)
+    # rxvm.h uses C11 atomics, which MSVC enables separately from /std:c11.
+    target_compile_options(inf PRIVATE /experimental:c11atomics)
+endif()
 target_include_directories(inf PUBLIC crexx PRIVATE "${crexx_home}/generated")
 foreach(dir interpreter interpreter/jit interpreter/rxvmplugin assembler binutils/include rxpa
         platform third_party/avl_tree third_party/utf8 interpreter/rxvml
@@ -95,4 +99,5 @@ if(BUILD_TESTING)
         add_test(NAME engine-${check} COMMAND Python3::Interpreter "crexx/test_${check}.py" "${tools}"
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     endforeach()
+    set_tests_properties(engine-markdown PROPERTIES FIXTURES_REQUIRED documents)
 endif()
