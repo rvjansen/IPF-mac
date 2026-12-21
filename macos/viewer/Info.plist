@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIconFile</key><string>INFReader.icns</string>
-<key>CFBundleName</key><string>infviewer</string>
-<key>CFBundleExecutable</key><string>infviewer</string>
+<key>CFBundleName</key><string>crxview</string>
+<key>CFBundleExecutable</key><string>crxview</string>
 <key>CFBundleIdentifier</key><string>local.wipfc.INFReader</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>6</string>

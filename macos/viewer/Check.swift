@@ -88,6 +88,10 @@ import Foundation
                 precondition(parts[1].text.hasPrefix(" Row 1, column 1 Row 1, column 2 Row 1, column 3"))
                 precondition(parts[1].text.contains("                 second line"))
                 precondition(parts[2].text == "Text after the table.")
+            case "README.inf":
+                precondition(book.title == "crxview" && pages[0].contains("Command+O"))
+                precondition(destinations.contains(1) && pages.last!.contains("Offset relative"))
+                precondition(pages.contains { $0.contains("make engine-check") })
             case "Sample.inf":
                 precondition(destinations == [2] && widths == [24])
                 let chapters = Chapters(levels: book.topics.map(\.level))

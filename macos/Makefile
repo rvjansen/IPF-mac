@@ -40,26 +40,28 @@ build/ipfcdump: $(wildcard ipfcdump/*.c) ipfcdump/ipfcdump.h
 	mkdir -p build
 	/usr/bin/clang -include stdlib.h -include wchar.h '-Dmin(a,b)=((a)<(b)?(a):(b))' -Wno-format ipfcdump/*.c -o $@
 SWIFT = MACOSX_DEPLOYMENT_TARGET=13.0 /usr/bin/swiftc -module-cache-path build/modules
-VIEWER = infviewer
-SAMPLE_COMPILER = build/bin/rxipfc
+VIEWER = crxview
+IPFC_DATA = $(wildcard helper/*.nls helper/enti*.txt)
 include ../crexx/forge.mk
 VIEWER_FLAGS = -import-objc-header ../crexx/inf.h build/libinf.a $(RUNTIME)
 APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
-viewer: build/bin/rxipfc build/libinf.a
-	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
-	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Reader.swift -o "$(APP)/MacOS/infviewer"
+viewer: build/bin/rxipfc build/libinf.a ../README.ipf $(IPFC_DATA)
+	mkdir -p "$(APP)/MacOS" "$(APP)/Resources/share/ipfc"
+	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Reader.swift -o "$(APP)/MacOS/$(VIEWER)"
 	cp viewer/Info.plist "$(APP)/"
 	plutil -insert CFBundleDocumentTypes.1 -json '{"CFBundleTypeName":"IBM BookManager","CFBundleTypeRole":"Viewer","CFBundleTypeExtensions":["boo"]}' "$(APP)/Info.plist"
 	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"
-	$(SAMPLE_COMPILER) viewer/Sample.ipf "$(APP)/Resources/Sample.inf"
+	cp $(IPFC_DATA) "$(APP)/Resources/share/ipfc/"
+	build/bin/rxipfc --utf8 ../README.ipf "$(APP)/Resources/README.inf"
 	codesign --force --sign - "build/$(VIEWER).app"
 	ditto -c -k --keepParent "build/$(VIEWER).app" build/$(VIEWER).zip
 
-BOOKS = build/books/pos*.inf "$(APP)/Resources/Sample.inf"
+BOOKS = build/books/pos*.inf build/books/Sample.inf "$(APP)/Resources/README.inf"
 viewer-check: all
 	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/Bitmap.swift test/RawBook.swift viewer/Check.swift -o build/crexx-read
 	mkdir -p build/books
+	build/bin/rxipfc viewer/Sample.ipf build/books/Sample.inf
 	set -e; export IPFCARTWORK=test/pos IPFCIMBED=test/pos; \
 	for i in 1 2 3 4 5 6 7 8 9 10; do \
 	    set --; if test "$$i" = 5; then set -- --cp850; fi; \

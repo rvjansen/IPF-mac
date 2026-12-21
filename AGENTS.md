@@ -12,7 +12,7 @@
 Run commands from the repository root. Put `rxc`, `rxas`, and `rxforge` from the same cREXX CMake build on `PATH`. Use matching runtime libraries and headers. Override `CREXX_BIN` and `CREXX_SRC` if detection fails.
 
 - `make` builds the macOS app and all three command-line tools.
-- `open macos/build/infviewer.app` launches the local build.
+- `open macos/build/crxview.app` launches the local build.
 - `make engine BUILD=build` builds the portable tools without Swift.
 - `make rxipfc` builds only the IPF compiler.
 

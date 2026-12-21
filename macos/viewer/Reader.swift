@@ -387,7 +387,7 @@ struct Library: View {
             }
         }
         .background(PageKeys(session: session).frame(width: 0, height: 0))
-        .navigationTitle(session.book?.title ?? "infviewer")
+        .navigationTitle(session.book?.title ?? "crxview")
         .toolbar {
             Button {
                 session.columns = .all
@@ -445,12 +445,13 @@ struct Library: View {
                 .disabled(session.size >= 32).keyboardShortcut("=")
         }
         .onAppear {
-            if session.book == nil, let sample = Bundle.main.url(forResource: "Sample", withExtension: "inf") {
-                load(sample)
+            if session.book == nil, session.opening == nil,
+               let guide = Bundle.main.url(forResource: "README", withExtension: "inf") {
+                load(guide)
             }
         }
         .onOpenURL { load($0) }
-        .alert("infviewer", isPresented: Binding(get: { session.error != nil },
+        .alert("crxview", isPresented: Binding(get: { session.error != nil },
             set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }
         } message: { Text(session.error ?? "") }

@@ -51,7 +51,7 @@ for i in 3 4 5 6 7 8; do
     "$build/bin/rxipfc" "macos/test/pos/pos$i.ipf" "$work/pos$i.inf" "$@"
     "$build/compare" "$reference/pos$i.inf" "$work/pos$i.inf"
 done
-sample="$build/infviewer.app/Contents/Resources/Sample.inf"
+sample="$build/books/Sample.inf"
 "$build/compare" "$reference/Sample.inf" "$sample"
 "$build/crexx-read" "$work"/pos*.inf "$sample"
 

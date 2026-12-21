@@ -1,4 +1,4 @@
-# infviewer and rxipfc for macOS
+# crxview and rxipfc for macOS
 
 See the [build requirements](../README.md) and [compiler guide](../crexx/compiler/README.md).
 From this directory, run `make` to build the viewer, rxipfc, inf2ipf and book2md.
@@ -31,7 +31,7 @@ See IBM's [OS/2 2.0 Information Presentation Facility Guide and Reference][ipf-g
 **L.W. Haynes** wrote the original Open Watcom WIPFC compiler, as recorded
 in [AUTHORS](AUTHORS).
 
-**OpenAI Codex** developed the macOS port, the `infviewer.app` reader
+**OpenAI Codex** developed the macOS port, the `crxview.app` reader
 and the `inf2ipf` decompiler in collaboration with the project maintainer.
 
 See [IBM OS/2 manuals](doc/README.md) for the IPF tag reference, compiler
@@ -46,7 +46,7 @@ for BookManager and searchable PDFs.
 
 ## Recover an OS/2 INF book as IPF
 
-In infviewer, open a book and press Shift-Command-E or choose Export → Export IPF….
+In crxview, open a book and press Shift-Command-E or choose Export → Export IPF….
 Choose a parent folder. Finder will reveal the resulting book.ipf inside
 a new project directory. Keep this directory outside build/ when editing
 because make clean removes the build tree.
@@ -84,15 +84,23 @@ See COPYING and AUTHORS. Any use, including reproduction, modification or
 distribution, constitutes acceptance of the Sybase Open Watcom Public
 License 1.0. If you do not accept all its terms, do not use the code.
 
-## infviewer for macOS
+## crxview for macOS
 
 Run `make viewer-check` with Xcode's Swift compiler to build the SwiftUI
 viewer and check its decoder. The app targets macOS 13 or later on the build
 machine's architecture. Launch it from Finder or run
-`open "build/infviewer.app"` in Terminal. The standalone, ad hoc signed
-archive is `build/infviewer.zip`.
+`open "build/crxview.app"` in Terminal. The standalone, ad hoc signed
+archive is `build/crxview.zip`.
 
-The app opens a four-topic sample book. Click + or − beside a chapter
+The app opens the compiled [crxview guide](../README.ipf) on startup.
+The build uses rxipfc, which has its own English profiles. For the legacy
+Open Watcom ipfc, point `WIPFC` at the included language and entity files.
+
+```sh
+export WIPFC="$PWD/build/crxview.app/Contents/Resources/share/ipfc"
+```
+
+Click + or − beside a chapter
 to expand or collapse its subtopics. Expand all and Collapse all apply
 to the whole book. Search includes headings and text inside folded chapters.
 Clearing the filter reveals the selected topic. Press Command-O to select an INF, HLP, BookManager or supported PDF file. Use Command-[ and Command-] to

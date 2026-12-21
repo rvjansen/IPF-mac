@@ -1,6 +1,6 @@
 # IBM OS/2 manuals
 
-Start with [IPF Programming Guide and Reference](ipfref.inf). In infviewer
+Start with [IPF Programming Guide and Reference](ipfref.inf). In crxview
 press Command-F and search for **IPF Tag Reference** to look up markup.
 
 | IBM Toolkit book | Useful topics in this edition |
@@ -12,7 +12,7 @@ press Command-F and search for **IPF Tag Reference** to look up markup.
 Open a book from the repository root with the following command.
 
 ```sh
-open -a "$PWD/build/infviewer.app" "$PWD/doc/ipfref.inf"
+open -a "$PWD/build/crxview.app" "$PWD/doc/ipfref.inf"
 ```
 
 These files are unmodified IBM books from the OS/2 Toolkit on the VisualAge

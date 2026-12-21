@@ -1,11 +1,13 @@
-# infviewer
+# crxview
 
 The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
 and IBM BookManager books, with experimental PDF and DjVu support. Run the following
 commands from the repository root.
 
 On macOS, run `make` to build the viewer and all three command-line tools.
-Launch the app with `open macos/build/infviewer.app`.
+Launch the app with `open macos/build/crxview.app`. Without a document,
+crxview opens the [built-in guide](README.ipf). Edit this IPF source and
+run `make viewer` to rebuild the bundled `README.inf`.
 
 ## Compile a book in pure crexx
 
@@ -38,7 +40,7 @@ make engine-check BUILD=build
 
 This produces `build/libinf.a`, `build/bin/book2md`, `build/bin/inf2ipf` and `build/bin/rxipfc`.
 Omit `BUILD` to use the viewer's default directory, `macos/build`.
-The engine checks use Python 3 and a C client. They exercise Unicode
+The engine checks exercise Unicode
 search, automatic links, footnotes, compressed artwork, export and
 recompilation. The build has been tested on macOS. The Linux and Windows
 build rules still need validation on their respective platforms. The
@@ -50,18 +52,18 @@ Use Xcode and the same cREXX build as the engine.
 
 ```sh
 make crexx-check
-open macos/build/infviewer.app
+open macos/build/crxview.app
 ```
 
 Use `make viewer` for the standalone app and `make viewer-check` for the
 reader tests. The aliases `make crexx-viewer` and `make crexx-check` are
 also available. The app links the reader and runtime statically and uses
-rxipfc to build its sample. Run `make check` for compiler comparisons,
+rxipfc to compile the guide. Run `make check` for compiler comparisons,
 reader tests, bitmap extraction and export round trips.
 
 ## Export text and tables as Markdown
 
-In infviewer, choose **Export → Export Markdown…** or press Shift-Command-M.
+In crxview, choose **Export → Export Markdown…** or press Shift-Command-M.
 The standalone tool uses the same [cREXX formatter](crexx/markdown.crexx).
 
 ```sh
@@ -164,7 +166,7 @@ On macOS, build the viewer and open the included IBM guide.
 
 ```sh
 make
-open -a "$PWD/macos/build/infviewer.app" "$PWD"/macos/doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf
+open -a "$PWD/macos/build/crxview.app" "$PWD"/macos/doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf
 ```
 
 [The cREXX reader](crexx/pdf_reader.crexx) follows traditional cross-reference
@@ -236,11 +238,11 @@ a context-local callback, and releases the VM before returning the handle.
 The bridge initializes the static decimal provider once per process.
 
 Build a standalone [Swift example](macos/viewer/Example.swift) and
-run it on the generated sample after `make crexx-check`.
+run it on the bundled guide after `make crexx-check`.
 
 ```sh
 make crexx-example
-macos/build/inf-example macos/build/infviewer.app/Contents/Resources/Sample.inf
+macos/build/inf-example macos/build/crxview.app/Contents/Resources/README.inf
 ```
 
 Use [inf.h](crexx/inf.h) with the static engine and the runtime flags
