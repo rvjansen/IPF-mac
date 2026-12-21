@@ -118,8 +118,10 @@ return to the previous view. Markdown export uses the embedded text.
 
 The [cREXX decoder](crexx/djvu_reader.crexx) implements the container, BZZ
 compression, Z′ arithmetic coding, JB2 symbol dictionaries and foreground
-masks, FGbz palettes, text and bookmarks. The C host composites the symbols
-into RGB pixels. No external DjVu library or converter is required. See the
+masks, FGbz palettes, text and bookmarks. The decoder packs six symbol
+pixels per printable byte for transfer to the C host and storage in the
+dictionary cache. The host draws directly from these packed symbols into
+monochrome or RGB pages. No external DjVu library or converter is required. See the
 [DjVu v3 specification](https://www.epapyrus.jp/docs/techinfo/DjVu3Spec.pdf),
 especially sections 8 and 11–13.
 

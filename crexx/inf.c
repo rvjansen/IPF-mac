@@ -829,6 +829,11 @@ typedef struct djvu_canvas {
     void *context;
 } djvu_canvas;
 
+/* JB2 symbols use six bits per printable byte, across row boundaries. */
+static int djvu_ink(const char *bits,int offset) {
+    return (bits[offset/6]-33) & (32u >> (offset%6));
+}
+
 static int djvu_record(djvu_canvas *r,char *line,size_t length,int cached) {
     fields *cache = r->dictionary ? &r->dictionary->entries : NULL;
     if (r->saving && !strcmp(line,"D")) {
@@ -849,7 +854,7 @@ static int djvu_record(djvu_canvas *r,char *line,size_t length,int cached) {
     }
     int x,y,id,n=0;
     if (sscanf(line,"S %d %d %*d %*d %*d %*d %n",&x,&y,&n)==2 && n>0) {
-        if (x<0 || y<0 || (size_t)x*y != length-n) return INF_INVALID;
+        if (x<0 || y<0 || ((size_t)x*y+5)/6 != length-n) return INF_INVALID;
         djvu_symbol *more = grow(r->symbols,r->count,sizeof(*more));
         if (!more) return INF_LIMIT;
         r->symbols = more;
@@ -890,15 +895,15 @@ static int djvu_record(djvu_canvas *r,char *line,size_t length,int cached) {
         if ((unsigned)(y+j)>=(unsigned)h) continue;
         if (mono && rotation != 2 && !swap) {
             unsigned char *row = image+(y+j)*stride;
-            const char *bits = mark.bits+j*mark.w;
+            int base = j*mark.w;
             for (int i=0; i<mark.w; i++) {
                 unsigned col = x+i;
-                if (col<cols && bits[i]=='1') row[col/8] &= ~(128u >> (col%8));
+                if (col<cols && djvu_ink(mark.bits,base+i)) row[col/8] &= ~(128u >> (col%8));
             }
             continue;
         }
         for (int i=0; i<mark.w; i++)
-            if ((unsigned)(x+i)<(unsigned)w && mark.bits[j*mark.w+i]=='1') {
+            if ((unsigned)(x+i)<(unsigned)w && djvu_ink(mark.bits,j*mark.w+i)) {
                 int col = x+i, row = y+j, offset = row*w+col;
                 if (rotation == 2) offset = w*h-1-offset;
                 if (rotation == 5) offset = col*h+h-1-row;

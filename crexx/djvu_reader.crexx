@@ -498,8 +498,13 @@ jb: procedure = .int
   pixels = .int[]
   black = 0
   ctx = 0
-  whitePixel = '0'
-  blackPixel = '1'
+  /* Six pixels per printable byte, MSB first. Neither SAY nor the
+     cached dictionary arguments can carry arbitrary binary strings. */
+  codes = .string[]
+  digit = ''
+  do code = 1 to 64
+    codes[code] = d2c(32+code)
+  end
   glyphs = .string[]
   model = .int[]
   work = 0
@@ -623,10 +628,24 @@ jb: procedure = .int
           end
           if ref <= cached[0]-2 then pattern = word(cached[ref+2],8)
           else pattern = glyphs[ref]
+          packed = pattern as .binary
           do v = 0 to tall[ref]-1
-            base = (v+trimY[ref])*widths[ref]+trimX[ref]+1
+            base = (v+trimY[ref])*widths[ref]+trimX[ref]
+            posn = base/6+1
+            group = binbyte(packed,posn)-33
+            weight = 32
+            do skip = 1 to base%6
+              weight = weight/2
+            end
+            dest = center+v*delta
             do u = 0 to wide[ref]-1
-              model[center+v*delta+u] = substr(pattern,base+u,1) == '1'
+              if weight = 0 then do
+                posn = posn+1
+                group = binbyte(packed,posn)-33
+                weight = 32
+              end
+              model[dest+u] = (group/weight)%2
+              weight = weight/2
             end
           end
         end
@@ -636,6 +655,8 @@ jb: procedure = .int
         fence = s[2]
         if fence > 32767 then fence = 32767
         bits = ''
+        /* A leading one marks when the group has filled. */
+        accumulator = 1
         xmin = w
         xmax = -1
         ymin = h
@@ -687,12 +708,21 @@ jb: procedure = .int
               if u > xmax then xmax = u
               if v < ymin then ymin = v
               ymax = v
-              assembler append bits,blackPixel
             end
-            else do
-              assembler append bits,whitePixel
+            accumulator = accumulator*2+black
+            if accumulator >= 64 then do
+              digit = codes[accumulator-63]
+              assembler append bits,digit
+              accumulator = 1
             end
           end
+        end
+        if accumulator > 1 then do
+          do while accumulator < 64
+            accumulator = accumulator*2
+          end
+          digit = codes[accumulator-63]
+          assembler append bits,digit
         end
         s[1] = interval
         if xmax < 0 then do
