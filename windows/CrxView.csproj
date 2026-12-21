@@ -17,7 +17,5 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.250606001" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.3916" />
     <Compile Remove="tests/**/*.cs" />
-    <Content Include="obj/inf_reader.rxbin;obj/boo_reader.rxbin;obj/boo_layout.rxbin;obj/pdf_reader.rxbin;obj/djvu_reader.rxbin"
-             Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

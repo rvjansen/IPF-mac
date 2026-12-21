@@ -616,6 +616,8 @@ static void release_dictionary(djvu_dictionary *d) {
     }
 }
 
+void inf_free(void *buffer) { free(buffer); }
+
 void inf_close(inf_book *b) {
     if (!b) return;
     if (b->source) fclose(b->source);

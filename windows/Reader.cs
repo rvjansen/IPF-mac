@@ -1,193 +1,210 @@
-using System.Diagnostics;
-using System.Text;
-using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace CrxView;
 
 internal record Part(string Text, int Target, bool Fixed);
 internal record Topic(int Index, string Title, int Level, bool Hidden, List<Part> Parts)
 {
-    internal string? Drawing { get; set; }
-    internal bool Partial { get; set; }
+    internal bool HasImage { get; init; }
+    internal bool Partial { get; init; }
     public string Body => string.Concat(Parts.Select(p => p.Text));
 }
-internal record Book(string Title, List<Topic> Topics)
+
+internal record Book(string Title, List<Topic> Topics) : IDisposable
 {
-    internal byte[]? Scan { get; init; }
+    internal BookHandle? Scan { get; init; }
+    public void Dispose() => Scan?.Dispose();
+
     public IEnumerable<Topic> Find(string query) => Topics.Where(t =>
         query.Length == 0 ? !t.Hidden :
         t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         t.Body.Contains(query, StringComparison.OrdinalIgnoreCase));
 }
 
-internal static partial class Reader
+internal sealed class BookHandle : SafeHandleZeroOrMinusOneIsInvalid
 {
-    // Keep book paths out of the VM's module search path and read a stable snapshot.
-    internal static async Task<Book> OpenAsync(string path, string module, CancellationToken token)
+    public BookHandle() : base(true) { }
+    protected override bool ReleaseHandle()
+    {
+        Native.inf_close(handle);
+        return true;
+    }
+}
+
+// Blittable views of crexx/inf.h. Page, block and span pointers are borrowed.
+internal static class Native
+{
+    private const string Library = "crxview_engine.dll";
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Page
+    {
+        public nint Title, Text;
+        public int Level, Hidden;
+        public nuint BlockCount, AutoCount;
+        public nint Blocks, Automatic, Drawing;
+        public int Partial;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Block
+    {
+        public nint Text;
+        public int Fixed, Reflow;
+        public long Image;
+        public nuint SpanCount;
+        public nint Spans;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Span
+    {
+        public nuint Start, Length;
+        public int Target, Code, Traits;
+    }
+
+    [DllImport(Library, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
+    internal static extern BookHandle inf_open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out int status);
+    [DllImport(Library)] internal static extern void inf_close(nint book);
+    [DllImport(Library)] internal static extern nuint inf_topic_count(BookHandle book);
+    [DllImport(Library)] internal static extern nint inf_title(BookHandle book);
+    [DllImport(Library)] internal static extern nint inf_get_page(BookHandle book, nuint index);
+    [DllImport(Library)] internal static extern int inf_is_djvu(BookHandle book);
+    [DllImport(Library)] internal static extern nint inf_djvu_image(BookHandle book, nuint index,
+        out nuint width, out nuint height);
+    [DllImport(Library)] internal static extern void inf_free(nint pixels);
+}
+
+internal static class Reader
+{
+    // Serialize VM entry and let canceled page requests leave the queue before decoding.
+    private static readonly SemaphoreSlim Engine = new(1, 1);
+
+    internal static Task<Book> OpenAsync(string path, CancellationToken token) =>
+        Task.Run(() => Open(path, token), token);
+
+    private static Book Open(string path, CancellationToken token)
     {
         string ext = Path.GetExtension(path).ToLowerInvariant();
         bool other = ext is ".boo" or ".pdf" or ".djv" or ".djvu";
         using var source = File.OpenRead(path);
         if (source.Length < (other ? 16 : 155) || source.Length > (other ? 256 : 64) * 1024 * 1024)
             throw new InvalidDataException("Invalid or oversized document.");
-        var data = new byte[(int)source.Length];
-        await source.ReadExactlyAsync(data, token);
-        if (other)
-            return await OpenDocument(data, Path.GetFileName(path), ext, module, token);
-        if (!data.AsSpan(0, 3).SequenceEqual("HSP"u8))
-            throw new InvalidDataException("This file is not an OS/2 INF or HLP book.");
-
-        using var work = new Workspace(module);
-        await File.WriteAllBytesAsync(work.FileName, data, token);
-        var records = new List<long>();
-        await work.Run("inf_reader", token, line =>
+        if (!other)
         {
-            if (records.Count > 8_000_000 || line.Length > 256)
-                throw new InvalidDataException("Book exceeds the record limit.");
-            foreach (var field in line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                records.Add(long.Parse(field, System.Globalization.CultureInfo.InvariantCulture));
-        }, "book");
-        return Decode(data, records, token);
-    }
-
-    private sealed class Workspace(string module) : IDisposable
-    {
-        private readonly DirectoryInfo work = Directory.CreateTempSubdirectory("crxview-");
-        public string FileName => Path.Combine(work.FullName, "book");
-        public string Fields => Path.Combine(work.FullName, "fields");
-        public void Dispose()
-        {
-            File.Delete(FileName);
-            File.Delete(Fields);
-            work.Delete();
+            Span<byte> header = stackalloc byte[3];
+            source.ReadExactly(header);
+            if (!header.SequenceEqual("HSP"u8)) throw new InvalidDataException("Invalid INF or HLP signature.");
         }
 
-        public async Task Run(string name, CancellationToken token, Action<string> accept, params string[] args)
+        Engine.Wait(token);
+        BookHandle? handle = null;
+        try
         {
-            string bin = Environment.GetEnvironmentVariable("CREXX_BIN") ??
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "crexx_release", "bin");
-            string vm = Path.Combine(bin, "rxvm.exe");
-            string reader = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(module))!, name + ".rxbin");
-            if (!File.Exists(vm) || !File.Exists(reader))
-                throw new FileNotFoundException($"Missing rxvm.exe or {name}.rxbin. Check CREXX_BIN and rebuild the viewer.");
-            var start = new ProcessStartInfo(vm)
-            {
-                WorkingDirectory = work.FullName, UseShellExecute = false,
-                RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8, ArgumentList = { reader, "-a" }
-            };
-            foreach (var arg in args) start.ArgumentList.Add(arg);
-            using var process = Process.Start(start) ?? throw new IOException("Cannot start cREXX.");
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromMinutes(2));
-            var error = process.StandardError.ReadToEndAsync();
-            try
-            {
-                long total = 0;
-                while (await process.StandardOutput.ReadLineAsync(timeout.Token) is string line)
-                {
-                    if ((total += line.Length + 1) > 128 * 1024 * 1024)
-                        throw new InvalidDataException("Reader output limit exceeded.");
-                    accept(line);
-                }
-                await process.WaitForExitAsync(timeout.Token);
-                var message = await error;
-                if (process.ExitCode != 0)
-                    throw new InvalidDataException("cREXX could not decode this document. " + message.Trim());
-            }
-            finally
-            {
-                if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); }
-            }
-        }
-    }
-    // Consume the numeric stream from inf_reader.crexx. Offsets are bytes, topic IDs are zero-based.
-    private static Book Decode(byte[] data, List<long> r, CancellationToken token)
-    {
-        int cursor = 0;
-        int Next() => checked((int)r[cursor++]);
-        int count = Next(); cursor++;
-        int cells = Next(); cursor++;
-        int words = Next(); cursor++;
-        int locale = Next();
-        if (count is < 1 or > 65535 || cells is < 0 or > 65535 || words is < 0 or > 65535)
-            throw new InvalidDataException("Invalid book header.");
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        int cp = locale == 0 ? 850 : BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(checked(locale + 8)));
-        var encoding = Encoding.GetEncoding(cp == 0 ? 850 : cp);
-        string SpanText(int lo, int hi) => encoding.GetString(data, lo, hi - lo).Split('\0')[0];
-        var dict = new string[words + 1];
-        for (int i = 1; i <= words; i++) dict[i] = SpanText(Next(), Next());
-        var topics = new List<Topic>();
-        var ids = new int[count][];
-        for (int i = 0; i < count; i++)
-        {
-            string title = SpanText(Next(), Next());
-            bool hidden = Next() != 0;
-            topics.Add(new(i, title.Length == 0 ? $"Topic {i+1}" : title, Next(), hidden, new()));
-            ids[i] = new int[Next()];
-            for (int j = 0; j < ids[i].Length; j++) ids[i][j] = Next();
-        }
-        var offsets = new int[cells];
-        for (int i = 0; i < cells; i++)
-        {
-            offsets[i] = cursor;
-            int op;
-            while ((op = Next()) != 0)
-            {
-                if (op < -11 || op > words) throw new InvalidDataException("Invalid cell.");
-                if (op is -7 or -8 or -11) cursor++;
-            }
-        }
-        if (cursor != r.Count) throw new InvalidDataException("Unexpected trailing records.");
-        int budget = 32_000_000;
-        foreach (var topic in topics)
-        {
+            handle = Native.inf_open(source.Name, out int status);
             token.ThrowIfCancellationRequested();
-            var text = new StringBuilder();
-            bool mono = false, pending = false;
-            int target = -1;
-            void Flush()
-            {
-                if (text.Length != 0) topic.Parts.Add(new(text.ToString(), target, mono));
-                text.Clear();
-            }
-            foreach (int id in ids[topic.Index])
-            {
-                cursor = offsets[id];
-                bool spacing = true;
-                int op;
-                while ((op = Next()) != 0)
+            if (handle.IsInvalid)
+                throw new InvalidDataException(status switch
                 {
-                    if (--budget < 0) throw new InvalidDataException("Book exceeds the text limit.");
-                    switch (op)
-                    {
-                        case > 0:
-                            budget -= dict[op].Length;
-                            if (pending) text.Append(' ');
-                            text.Append(dict[op]);
-                            pending = spacing && !mono;
-                            break;
-                        case -1: case -4:
-                            if (text.Length > 0 || topic.Parts.Count > 0) text.Append(op == -1 ? "\n\n" : "\n");
-                            pending = false; spacing = true; break;
-                        case -3: if (!mono) spacing = !spacing; break;
-                        case -5: text.Append(pending ? "  " : " "); pending = false; break;
-                        case -6: Flush(); target = -1; break;
-                        case -7:
-                            if (pending) text.Append(' ');
-                            pending = false; Flush(); target = Next(); break;
-                        case -8: cursor++; break;
-                        case -9: case -10: case -11:
-                            Flush(); pending = false;
-                            if (op == -11) { cursor++; text.Append("\n[Image]\n"); }
-                            else { mono = op == -9; text.Append('\n'); }
-                            break;
-                    }
+                    2 => "Document exceeds the native reader limits.",
+                    3 => "The native cREXX engine could not read this document.",
+                    4 => "Cannot read the document file.",
+                    _ => "Invalid or unsupported document."
+                });
+
+            bool scan = Native.inf_is_djvu(handle) != 0;
+            int count = checked((int)Native.inf_topic_count(handle));
+            var topics = new List<Topic>(count);
+            for (int i = 0; i < count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var page = Marshal.PtrToStructure<Native.Page>(Native.inf_get_page(handle, (nuint)i));
+                var parts = new List<Part>();
+                for (nuint j = 0; j < page.BlockCount; j++)
+                {
+                    var block = Element<Native.Block>(page.Blocks, j);
+                    if (parts.Count != 0) parts.Add(new("\n\n", -1, false));
+                    if (block.Image >= 0) parts.Add(new("[Image]", -1, false));
+                    else AppendText(parts, block);
+                }
+                topics.Add(new(i, Text(page.Title), page.Level, page.Hidden != 0, parts)
+                {
+                    HasImage = scan && page.Drawing != 0,
+                    Partial = page.Partial != 0
+                });
+            }
+            var book = new Book(Text(Native.inf_title(handle)), topics) { Scan = scan ? handle : null };
+            // Only DjVu needs the native book for later, on-demand rasterization.
+            if (scan) handle = null;
+            return book;
+        }
+        finally
+        {
+            handle?.Dispose();
+            Engine.Release();
+        }
+    }
+
+    private static T Element<T>(nint address, nuint index) where T : unmanaged =>
+        Marshal.PtrToStructure<T>(address + checked((int)index * Marshal.SizeOf<T>()));
+
+    private static string Text(nint address) => Marshal.PtrToStringUTF8(address) ?? "";
+
+    private static void AppendText(List<Part> parts, Native.Block block)
+    {
+        // Native offsets count UTF-8 bytes. Slice before converting to UTF-16.
+        int position = 0;
+        bool mono = block.Fixed != 0;
+        for (nuint i = 0; i < block.SpanCount; i++)
+        {
+            var span = Element<Native.Span>(block.Spans, i);
+            if (span.Code != 0 || span.Length == 0) continue;
+            int start = checked((int)span.Start);
+            int length = checked((int)span.Length);
+            if (start < position) continue;
+            if (start > position)
+                parts.Add(new(Marshal.PtrToStringUTF8(block.Text + position, start - position)!, -1, mono));
+            parts.Add(new(Marshal.PtrToStringUTF8(block.Text + start, length)!, span.Target, mono));
+            position = checked(start + length);
+        }
+        string tail = Text(block.Text + position);
+        if (tail.Length > 0) parts.Add(new(tail, -1, mono));
+    }
+
+    internal static Raster RenderScan(Book book, int index, CancellationToken token)
+    {
+        var handle = book.Scan ?? throw new InvalidOperationException("Not a DjVu book.");
+        Engine.Wait(token);
+        nint pixels = 0;
+        try
+        {
+            pixels = Native.inf_djvu_image(handle, checked((nuint)index), out nuint width, out nuint height);
+            token.ThrowIfCancellationRequested();
+            if (pixels == 0) throw new InvalidDataException("Unable to decode DjVu page.");
+            int w = checked((int)width), h = checked((int)height);
+            var row = new byte[checked(w * 3)];
+            var bgra = new byte[checked(w * h * 4)];
+            int dst = 0;
+            for (int y = 0; y < h; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                Marshal.Copy(pixels + y * row.Length, row, 0, row.Length);
+                for (int x = 0; x < row.Length; x += 3)
+                {
+                    bgra[dst++] = row[x + 2];
+                    bgra[dst++] = row[x + 1];
+                    bgra[dst++] = row[x];
+                    bgra[dst++] = 255;
                 }
             }
-            Flush();
+            return new(w, h, bgra);
         }
-        return new(SpanText(107, 155).Trim(), topics);
+        finally
+        {
+            if (pixels != 0) Native.inf_free(pixels);
+            Engine.Release();
+        }
     }
 }

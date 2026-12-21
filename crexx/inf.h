@@ -65,6 +65,8 @@ unsigned char *inf_bitmap(const inf_book *, uint32_t offset, size_t *length);
 char *inf_search(const inf_book *, const char *query);
 int inf_recover(const inf_book *, const char *folder);
 void inf_close(inf_book *book);
+/* Free caller-owned results using the same runtime that allocated them. */
+void inf_free(void *buffer);
 size_t inf_topic_count(const inf_book *book);
 /* Zero-based topics. Strings use the book's encoding and remain valid until
    the next title/text call or close. NULL denotes an invalid index or read. */

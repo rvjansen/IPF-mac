@@ -26,7 +26,6 @@ public sealed partial class MainWindow : Window
     private PdfDocument? pdf;
     private CancellationTokenSource? rendering;
     private CancellationTokenSource? indexing;
-    private static readonly string Module = Path.Combine(AppContext.BaseDirectory, "inf_reader.rxbin");
     private static readonly string Preference = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "crxview", "appearance.txt");
 
@@ -44,7 +43,11 @@ public sealed partial class MainWindow : Window
         {
             if (Automatic.IsChecked) ApplyAppearance(Automatic);
         };
-        Closed += (_, _) => lifetime.Cancel();
+        Closed += (_, _) =>
+        {
+            lifetime.Cancel();
+            book?.Dispose();
+        };
     }
 
     private void SelectAppearance(object sender, RoutedEventArgs args)
@@ -71,7 +74,7 @@ public sealed partial class MainWindow : Window
         Paper.RequestedTheme = theme;
         if (book == null || current < 0 || TextMode.IsChecked == true || lifetime.IsCancellationRequested) return;
         var topic = book.Topics[current];
-        if (pdf == null && topic.Drawing == null) return;
+        if (pdf == null && !topic.HasImage) return;
         rendering?.Cancel();
         _ = RenderPage(book, topic, pdf);
     }
@@ -117,9 +120,11 @@ public sealed partial class MainWindow : Window
                 loaded = new(file.Name, Enumerable.Range(0, (int)document.PageCount)
                     .Select(i => new Topic(i, $"Page {i + 1}", 1, false, new())).ToList());
             }
-            else loaded = await Task.Run(() => Reader.OpenAsync(path, Module, lifetime.Token));
-            if (lifetime.IsCancellationRequested) return;
+            else loaded = await Reader.OpenAsync(path, lifetime.Token);
+            if (lifetime.IsCancellationRequested) { loaded.Dispose(); return; }
             indexing?.Cancel();
+            rendering?.Cancel();
+            book?.Dispose();
             pdf = document;
             book = loaded;
             TextMode.IsChecked = false;
@@ -145,7 +150,7 @@ public sealed partial class MainWindow : Window
             });
             if (document != null) _ = IndexPdf(path, loaded);
         }
-        catch (OperationCanceledException) { await ShowError("Reading this book timed out."); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (Exception ex) { await ShowError(ex.Message); }
         finally
         {
@@ -163,7 +168,7 @@ public sealed partial class MainWindow : Window
         indexing = request;
         try
         {
-            var result = await Task.Run(() => Reader.OpenAsync(path, Module, request.Token));
+            using var result = await Reader.OpenAsync(path, request.Token);
             if (request.IsCancellationRequested || result.Topics.Count != target.Topics.Count) return;
             for (int i = 0; i < result.Topics.Count; i++)
                 target.Topics[i].Parts.AddRange(result.Topics[i].Parts);
@@ -221,7 +226,7 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                raster = await Task.Run(() => Reader.RenderScan(source.Scan!, topic.Drawing!, Module, token));
+                raster = await Task.Run(() => Reader.RenderScan(source, topic.Index, token));
             }
             if (dark) await Task.Run(() => raster.ApplyNightMode(token), token);
             if (token.IsCancellationRequested) return;
@@ -348,7 +353,7 @@ public sealed partial class MainWindow : Window
         rendering?.Cancel();
         Notice.Visibility = PageImage.Visibility = Visibility.Collapsed;
         PageImage.Source = null;
-        bool showPage = TextMode.IsChecked != true && (pdf != null || topic.Drawing != null);
+        bool showPage = TextMode.IsChecked != true && (pdf != null || topic.HasImage);
         if (Scroll.ZoomFactor != 1) Scroll.ChangeView(0, 0, 1, true);
         Scroll.ZoomMode = showPage ? ZoomMode.Enabled : ZoomMode.Disabled;
         Scroll.HorizontalScrollBarVisibility = showPage ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;

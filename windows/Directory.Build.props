@@ -1,5 +1,9 @@
 <Project>
   <PropertyGroup>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <CrxEnginePath Condition="'$(CrxEnginePath)' == ''">$(MSBuildThisFileDirectory)..\build\native\bin\crxview_engine.dll</CrxEnginePath>
   </PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(CrxEnginePath)" Link="crxview_engine.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

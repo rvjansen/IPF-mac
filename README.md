@@ -11,28 +11,28 @@ run `make viewer` to rebuild the bundled `README.inf`.
 
 ## Build with CMake
 
-On Windows ARM64, use Visual Studio 2022 with the ARM64 C++ tools, CMake
-3.25 or newer, Ninja, WinUI and the .NET 9 SDK. From PowerShell in the
-repository root, use the local cREXX build in `%USERPROFILE%\crexx_release`:
+The [Windows ARM64 viewer](windows/README.md) calls the shared cREXX engine
+in process. Build with Visual Studio 2022 ARM64 C++ tools, WinUI, .NET 9,
+CMake 3.25 or newer, Ninja, Python 3, static zlib and an LLVM-enabled cREXX
+build. See the setup below for the paths used in these commands.
 
 ```powershell
-.\crexx-env.ps1
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-cmake --build build --target run-viewer
+.\crexx-env.ps1 .\build\crexx-llvm
+cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRXVIEW_ENGINE=ON -DCRXVIEW_VIEWER=ON "-DZLIB_ROOT=$PWD/build/zlib"
+cmake --build build/native
+ctest --test-dir build/native --output-on-failure
+cmake --build build/native --target run-viewer
 ```
 
-The Windows build produces `build/bin/rxipfc.exe` via `crexx -native` and
-`build/viewer/Release/CrxView.exe` via the [WinUI build](windows/README.md).
-Use `--target rxipfc` or `--target viewer` to build either separately.
-`--target viewer-check` runs the extended document checks with Python 3.
-The viewer continues to run its reader bytecode with `rxvm.exe`.
+The Windows build places the tools in `build/native/bin` and the app with
+`crxview_engine.dll` in `build/native/viewer/Release`. The `viewer` target
+builds the DLL and WinUI app. The `viewer-check` target exercises additional
+formats. Use `--target rxipfc` to build just the IPF compiler.
 
-The optional native `engine` target builds the C bridge, forged reader
+The native `engine` target builds the C bridge, forged reader
 packages, `inf2ipf`, `book2md` and `rxipfc`. It needs zlib development files
 and a matching cREXX build with the LLVM backend and forged standard library.
-On Windows this target defaults off when that archive is absent. On macOS
+On Windows the engine and viewer default off when that archive is absent. On macOS
 and Linux it defaults on. To enable it explicitly, configure with
 `-DCRXVIEW_ENGINE=ON -DCREXX_BIN=/path/to/crexx/build/bin`. CMake reads
 `CREXX_SRC` from the adjacent cREXX CMake cache unless overridden.
@@ -52,9 +52,6 @@ cREXX, LLVM, zlib and the C bridge. This SDK uses `/MT`.
 cmake -S ../crexx-fork -B build/crexx-llvm -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCREXX_ENABLE_JIT=ON -DENABLE_LLAMA=OFF "-DLLVM_DIR=$PWD/build/llvm20/lib/cmake/llvm"
 cmake --build build/crexx-llvm --parallel 8
 .\crexx-env.ps1 .\build\crexx-llvm
-cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCRXVIEW_ENGINE=ON -DCRXVIEW_VIEWER=OFF "-DZLIB_ROOT=$PWD/build/zlib" -DZLIB_USE_STATIC_LIBS=ON
-cmake --build build/native
-ctest --test-dir build/native --output-on-failure
 ```
 
 In Command Prompt use `crexx-env.cmd build\crexx-llvm` to select this build.

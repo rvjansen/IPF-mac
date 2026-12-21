@@ -8,7 +8,7 @@ Use the **Page appearance** toolbar button to select Automatic, Light or Dark fo
 
 ## Build and launch
 
-Use PowerShell with the ARM64 .NET 9 SDK, Visual Studio 2022 WinUI tools and a Windows SDK. The first GUI build needs access to NuGet.org. The script expects the Windows cREXX build in the sibling directory `crexx_release\bin`. Set `CREXX_BIN` to an absolute path for another installation.
+Use PowerShell with the ARM64 .NET 9 SDK, Visual Studio 2022 WinUI tools and a Windows SDK. The first GUI build needs access to NuGet.org. Follow the [native CMake setup](../README.md#build-with-cmake) for LLVM-enabled cREXX and static zlib. The script uses `CREXX_BIN` if set, otherwise it selects `build\crexx-llvm\bin`. Set `ZLIB_ROOT` to override the local `build\zlib` prefix.
 
 From the crxview checkout run
 
@@ -22,6 +22,8 @@ Run `.\windows\build.ps1 -TestOnly` to compile the reader and run the reference 
 
 ## Runtime
 
-The script compiles the portable INF, BookManager, PDF and DjVu modules using rxc and rxas and copies their bytecode beside the executable. Each open runs the trusted local rxvm.exe in a temporary directory on a snapshot of the book. Keep the matching cREXX bin directory and .NET 9 runtime installed. This build uses the VM because the local rxforge lacks the LLVM plugin required by the native archive build.
+Keep the Release directory together, including `crxview_engine.dll`. The viewer requires the ARM64 .NET 9 runtime. No cREXX installation, external VM, LLVM SDK or loose reader bytecode is needed to run it.
 
-Reader.cs interprets the reader's numeric events for text display and links. The native inf.c bridge and inf_layout.crexx are not used in this version. The VM accepts up to 64 MiB for INF/HLP or 256 MiB for other formats, with additional record, text and execution-time limits.
+The viewer calls the C API in `crexx/inf.h` through .NET interop. It copies UTF-8 topics and links, then closes the native book. DjVu keeps a native handle for on-demand rasterization until the document closes. Windows renders PDF pages and the engine extracts searchable text when supported.
+
+The engine runs in the viewer process. Cancellation discards stale results and stops queued work. An active native call finishes before the next decode starts. The reader accepts up to 64 MiB for INF/HLP or 256 MiB for the other formats. Windows can still display PDF pages when text extraction is unavailable.
