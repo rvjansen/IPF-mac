@@ -13,6 +13,8 @@ do
     echo "$name matches reference byte for byte"
     set -- "$@" "$work/$name"
 done
+# The bundled guide should also compile with the default CP850 profile.
+"$build/bin/rxipfc" README.ipf "$work/README.inf"
 "$build/crexx-read" "$@"
 
 # A parse error must leave an existing destination intact.

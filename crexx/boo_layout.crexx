@@ -4,6 +4,10 @@ options levelb
 import rxfnsb
 import data
 arg lines = .string[]
+/* VM hosts can spool long argument lists to a UTF-8 file. */
+if lines[0] = 2 then do
+  if lines[1] == '--fields' then lines = readlines(lines[2],1,0,'return')
+end
 targets = .StringTreeMap()
 title = ''
 level = .int[]

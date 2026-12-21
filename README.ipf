@@ -25,7 +25,7 @@ make boo-check BOO_DIR="/path/to/books"
 :p.Use the half-filled circle to choose Automatic, Light or Dark. Automatic follows macOS. Dark mode preserves saturated colours but can change the appearance of photographs. Choose Light for the original colours. The setting affects only the display.
 :p.PDF support is experimental. The portable reader handles unencrypted files with classic cross-reference tables. It extracts text from plain and FlateDecode streams. Custom fonts and complex layouts can affect text spacing and search results.
 :p.On macOS, Core Graphics draws supported paths and scans. PDFKit provides selection, bookmarks and a fallback for annotated pages, text and more complex files. Search requires an existing text layer.
-:p.Try searching for “Displaying Text and Graphics” in the included IBM guide.
+:p.Try searching for "Displaying Text and Graphics" in the included IBM guide.
 :xmp.
 open -a "$PWD/macos/build/crxview.app" \
   macos/doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf

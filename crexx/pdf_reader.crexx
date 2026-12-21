@@ -4,6 +4,9 @@
 options levelb
 import rxfnsb
 arg args = .string[]
+if args[0] = 2 then do
+  if args[1] == '--fields' then args = readlines(args[2],1,0,'return')
+end
 if args[0] > 1 then do
   say 'D'
   pages = 0

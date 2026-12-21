@@ -1,0 +1,111 @@
+<Window x:Class="CrxView.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="crxview">
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid Padding="10,6" ColumnSpacing="10" BorderThickness="0,0,0,1"
+              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+            <Grid.Resources>
+                <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderThickness" Value="0"/>
+                    <Setter Property="Width" Value="42"/>
+                    <Setter Property="Height" Value="40"/>
+                    <Setter Property="Padding" Value="0"/>
+                </Style>
+            </Grid.Resources>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button Click="ToggleSidebar" AutomationProperties.Name="Toggle sidebar" ToolTipService.ToolTip="Toggle sidebar">
+                <FontIcon Glyph="&#xE700;" FontSize="18"/>
+            </Button>
+            <TextBlock Grid.Column="1" x:Name="BookTitle" Text="crxview" VerticalAlignment="Center"
+                       FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <StackPanel Grid.Column="2" Spacing="2" Orientation="Horizontal">
+                <Button x:Name="FindButton" Click="FocusSearch" IsEnabled="False"
+                        AutomationProperties.Name="Search book" ToolTipService.ToolTip="Search book">
+                    <Button.KeyboardAccelerators><KeyboardAccelerator Key="F" Modifiers="Control"/></Button.KeyboardAccelerators>
+                    <FontIcon Glyph="&#xE721;" FontSize="18"/>
+                </Button>
+                <Button x:Name="Back" Click="GoBack" IsEnabled="False"
+                        AutomationProperties.Name="Back to reference" ToolTipService.ToolTip="Back to reference">
+                    <FontIcon Glyph="&#xE7A7;" FontSize="18"/>
+                </Button>
+                <Button x:Name="OpenButton" Click="OpenBook" 
+                        AutomationProperties.Name="Open book" ToolTipService.ToolTip="Open book">
+                    <Button.KeyboardAccelerators><KeyboardAccelerator Key="O" Modifiers="Control"/></Button.KeyboardAccelerators>
+                    <FontIcon Glyph="&#xE8E5;" FontSize="18"/>
+                </Button>
+                <Button x:Name="Prev" Click="PreviousTopic" IsEnabled="False"
+                        AutomationProperties.Name="Previous topic" ToolTipService.ToolTip="Previous topic">
+                    <FontIcon Glyph="&#xE76B;" FontSize="18"/>
+                </Button>
+                <Button x:Name="Next" Click="NextTopic" IsEnabled="False"
+                        AutomationProperties.Name="Next topic" ToolTipService.ToolTip="Next topic">
+                    <FontIcon Glyph="&#xE76C;" FontSize="18"/>
+                </Button>
+                <ToggleButton x:Name="TextMode" Visibility="Collapsed" Content="Text" Height="40"
+                              Click="ChangeMode" ToolTipService.ToolTip="Show extracted text"/>
+                <ToggleButton Background="Transparent" BorderThickness="0" Width="46" Height="40" Padding="0" x:Name="Mono" Click="ToggleFont"
+                        AutomationProperties.Name="Monospaced text" ToolTipService.ToolTip="Monospaced text">
+                    <TextBlock Text="abc" FontFamily="Consolas" FontSize="18"/>
+                </ToggleButton>
+                <Button x:Name="Smaller" Click="ResizeText" 
+                        AutomationProperties.Name="Zoom out or decrease text size" ToolTipService.ToolTip="Zoom out or decrease text size">
+                    <TextBlock Text="A−" FontFamily="Segoe UI" FontSize="15"/>
+                </Button>
+                <Button x:Name="Larger" Click="ResizeText" 
+                        AutomationProperties.Name="Zoom in or increase text size" ToolTipService.ToolTip="Zoom in or increase text size">
+                    <TextBlock Text="A+" FontFamily="Segoe UI" FontSize="18"/>
+                </Button>
+            </StackPanel>
+        </Grid>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="Sidebar" Width="275" BorderThickness="0,0,1,0"
+                  BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBox x:Name="Search" PlaceholderText="Search entire book" AutomationProperties.Name="Search entire book"
+                         Margin="12" CornerRadius="7" TextChanged="Filter" IsEnabled="False"/>
+                <TextBlock x:Name="ListTitle" Grid.Row="1" Text="Contents" FontWeight="SemiBold" Margin="18,2,12,6"
+                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <ListView Grid.Row="2" x:Name="Contents" SelectionChanged="SelectTopic" Margin="6,0"
+                          AutomationProperties.Name="Topics"/>
+                <Border Grid.Row="3" Padding="14,9" BorderThickness="0,1,0,0"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                    <TextBlock x:Name="Count" Text="No book open" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </Border>
+            </Grid>
+            <Grid Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Button x:Name="Welcome" Content="Open a book…" Click="OpenBook"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <ScrollViewer x:Name="Scroll" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="Article" Width="{Binding ViewportWidth, ElementName=Scroll}" Padding="36" Spacing="16">
+                        <TextBlock x:Name="Notice" TextWrapping="Wrap" Visibility="Collapsed"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <Image x:Name="PageImage" Stretch="Uniform" Visibility="Collapsed"/>
+                        <TextBlock x:Name="Heading" TextWrapping="Wrap" FontSize="26" FontWeight="SemiBold"/>
+                        <RichTextBlock x:Name="Reading" FontSize="16" LineHeight="24" IsTextSelectionEnabled="True"
+                                       TextWrapping="Wrap"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+        <ProgressBar Grid.Row="1" x:Name="Busy" VerticalAlignment="Top" Visibility="Collapsed" IsIndeterminate="True"/>
+    </Grid>
+</Window>

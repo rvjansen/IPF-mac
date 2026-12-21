@@ -1,0 +1,316 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
+using Windows.Storage.Pickers;
+using Windows.Data.Pdf;
+using Windows.Storage;
+using Windows.Storage.Streams;
+using Microsoft.UI.Xaml.Media.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
+
+namespace CrxView;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly Stack<int> history = new();
+    private Book? book;
+    private int current = -1;
+    private bool syncing;
+    private PdfDocument? pdf;
+    private CancellationTokenSource? rendering;
+    private CancellationTokenSource? indexing;
+    private static readonly string Module = Path.Combine(AppContext.BaseDirectory, "inf_reader.rxbin");
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Closed += (_, _) => lifetime.Cancel();
+    }
+
+    private async void OpenBook(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var picker = new FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            foreach (string ext in new[] { ".inf", ".hlp", ".boo", ".pdf", ".djvu", ".djv" })
+                picker.FileTypeFilter.Add(ext);
+            var file = await picker.PickSingleFileAsync();
+            if (file != null) LoadBook(file.Path);
+        }
+        catch (Exception ex) { await ShowError(ex.Message); }
+    }
+
+    private async Task ShowError(string message)
+    {
+        if (lifetime.IsCancellationRequested) return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot, Title = "Couldn’t open the book",
+            Content = message, CloseButtonText = "Close"
+        };
+        await dialog.ShowAsync();
+    }
+
+    internal async void LoadBook(string path)
+    {
+        OpenButton.IsEnabled = Welcome.IsEnabled = false;
+        Busy.Visibility = Visibility.Visible;
+        try
+        {
+            PdfDocument? document = null;
+            Book loaded;
+            if (Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(path));
+                document = await PdfDocument.LoadFromFileAsync(file);
+                if (document.PageCount is 0 or > 65535) throw new InvalidDataException("Invalid PDF page count.");
+                loaded = new(file.Name, Enumerable.Range(0, (int)document.PageCount)
+                    .Select(i => new Topic(i, $"Page {i + 1}", 1, false, new())).ToList());
+            }
+            else loaded = await Task.Run(() => Reader.OpenAsync(path, Module, lifetime.Token));
+            if (lifetime.IsCancellationRequested) return;
+            indexing?.Cancel();
+            pdf = document;
+            book = loaded;
+            TextMode.IsChecked = false;
+            TextMode.Visibility = document != null || loaded.Scan != null ? Visibility.Visible : Visibility.Collapsed;
+            TextMode.IsEnabled = document == null;
+            Search.PlaceholderText = document == null ? "Search entire book" : "Indexing PDF text…";
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Search, Search.PlaceholderText);
+            history.Clear();
+            current = -1;
+            BookTitle.Text = string.IsNullOrWhiteSpace(book.Title) ? Path.GetFileName(path) : book.Title;
+            Title = BookTitle.Text + " — crxview";
+            Welcome.Visibility = Visibility.Collapsed;
+            Scroll.Visibility = Visibility.Visible;
+            Search.IsEnabled = FindButton.IsEnabled = true;
+            Search.Text = "";
+            Populate();
+            Navigate(book.Find("").FirstOrDefault()?.Index ?? 0);
+            if (document != null) _ = IndexPdf(path, loaded);
+        }
+        catch (OperationCanceledException) { await ShowError("Reading this book timed out."); }
+        catch (Exception ex) { await ShowError(ex.Message); }
+        finally
+        {
+            if (!lifetime.IsCancellationRequested)
+            {
+                Busy.Visibility = Visibility.Collapsed;
+                OpenButton.IsEnabled = Welcome.IsEnabled = true;
+            }
+        }
+    }
+
+    private async Task IndexPdf(string path, Book target)
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        indexing = request;
+        try
+        {
+            var result = await Task.Run(() => Reader.OpenAsync(path, Module, request.Token));
+            if (request.IsCancellationRequested || result.Topics.Count != target.Topics.Count) return;
+            for (int i = 0; i < result.Topics.Count; i++)
+                target.Topics[i].Parts.AddRange(result.Topics[i].Parts);
+            TextMode.IsEnabled = target.Topics.Any(t => t.Parts.Count != 0);
+            if (Search.Text.Length > 0) Populate();
+        }
+        catch (Exception ex)
+        {
+            // Windows can display PDFs outside the portable text reader's subset.
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+        finally
+        {
+            if (indexing == request)
+            {
+                indexing = null;
+                if (!request.IsCancellationRequested)
+                {
+                    Search.PlaceholderText = TextMode.IsEnabled ? "Search entire book" : "Page titles only";
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Search, Search.PlaceholderText);
+                }
+            }
+        }
+    }
+
+    private void ChangeMode(object sender, RoutedEventArgs args) => Navigate(current, false);
+
+    private async Task RenderPage(Book source, Topic topic, PdfDocument? document)
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        rendering = request;
+        var token = request.Token;
+        Notice.Text = "Rendering page…";
+        Notice.Visibility = Visibility.Visible;
+        try
+        {
+            ImageSource image;
+            if (document != null)
+            {
+                using var page = document.GetPage((uint)topic.Index);
+                using var stream = new InMemoryRandomAccessStream();
+                double scale = 2000 / Math.Max(page.Size.Width, page.Size.Height);
+                await page.RenderToStreamAsync(stream, new PdfPageRenderOptions
+                {
+                    DestinationWidth = (uint)Math.Max(1, page.Size.Width * scale),
+                    DestinationHeight = (uint)Math.Max(1, page.Size.Height * scale)
+                }).AsTask(token);
+                stream.Seek(0);
+                var bitmap = new BitmapImage();
+                await bitmap.SetSourceAsync(stream);
+                image = bitmap;
+            }
+            else
+            {
+                var raster = await Task.Run(() => Reader.RenderScan(source.Scan!, topic.Drawing!, Module, token));
+                token.ThrowIfCancellationRequested();
+                var bitmap = new WriteableBitmap(raster.Width, raster.Height);
+                using var pixels = bitmap.PixelBuffer.AsStream();
+                pixels.Write(raster.Pixels);
+                bitmap.Invalidate();
+                image = bitmap;
+            }
+            if (token.IsCancellationRequested) return;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PageImage, topic.Title);
+            PageImage.Source = image;
+            PageImage.Visibility = Visibility.Visible;
+            Notice.Text = topic.Partial ? "Only the DjVu foreground layer is available." : "";
+            Notice.Visibility = topic.Partial ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            if (token.IsCancellationRequested) return;
+            Notice.Text = "Page image unavailable. " + ex.Message;
+            Reading.Visibility = Visibility.Visible;
+        }
+        finally { if (rendering == request) rendering = null; }
+    }
+
+    private void ToggleSidebar(object sender, RoutedEventArgs args) =>
+        Sidebar.Visibility = Sidebar.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+    private void FocusSearch(object sender, RoutedEventArgs args)
+    {
+        Sidebar.Visibility = Visibility.Visible;
+        Search.Focus(FocusState.Programmatic);
+        Search.SelectAll();
+    }
+
+    private void ToggleFont(object sender, RoutedEventArgs args)
+    {
+        if (Mono.IsChecked == true) Reading.FontFamily = new FontFamily("Consolas");
+        else Reading.ClearValue(RichTextBlock.FontFamilyProperty);
+    }
+
+    private void ResizeText(object sender, RoutedEventArgs args)
+    {
+        if (Scroll.ZoomMode == ZoomMode.Enabled)
+        {
+            float zoom = Scroll.ZoomFactor * (ReferenceEquals(sender, Larger) ? 1.25f : 0.8f);
+            Scroll.ChangeView(null, null, Math.Clamp(zoom, 1f, 5f), true);
+            return;
+        }
+        Reading.FontSize = Math.Clamp(Reading.FontSize + (ReferenceEquals(sender, Larger) ? 1 : -1), 11, 32);
+        Reading.LineHeight = Reading.FontSize * 1.5;
+        Heading.FontSize = Reading.FontSize + 10;
+        Smaller.IsEnabled = Reading.FontSize > 11;
+        Larger.IsEnabled = Reading.FontSize < 32;
+    }
+
+    private void Filter(object sender, TextChangedEventArgs args) => Populate();
+
+    private void Populate()
+    {
+        if (book == null) return;
+        syncing = true;
+        Contents.Items.Clear();
+        var query = Search.Text.Trim();
+        foreach (var t in book.Find(query))
+        {
+            var row = new ListViewItem
+            {
+                Tag = t.Index,
+                MinHeight = 30,
+                Padding = new Thickness(10, 0, 8, 0),
+                Content = new TextBlock
+                {
+                    Text = t.Title, TextWrapping = TextWrapping.Wrap,
+                    FontSize = 13,
+                    Margin = new Thickness(query.Length == 0 ? Math.Clamp(t.Level - 1, 0, 6) * 12 : 0, 4, 0, 4)
+                }
+            };
+            Contents.Items.Add(row);
+            if (current == t.Index) Contents.SelectedItem = row;
+        }
+        ListTitle.Text = query.Length == 0 ? "Contents" :
+            Contents.Items.Count == 0 ? "No matching topics" : "Search results";
+        Count.Text = query.Length == 0 ? $"{Contents.Items.Count} visible" : $"{Contents.Items.Count} matches";
+        syncing = false;
+    }
+
+    private void SelectTopic(object sender, SelectionChangedEventArgs args)
+    {
+        if (!syncing && Contents.SelectedItem is ListViewItem { Tag: int index }) Navigate(index);
+    }
+
+    private void Navigate(int index, bool remember = true)
+    {
+        if (book == null || index < 0 || index >= book.Topics.Count) return;
+        if (remember && current >= 0 && current != index) history.Push(current);
+        current = index;
+        var topic = book.Topics[index];
+        rendering?.Cancel();
+        Notice.Visibility = PageImage.Visibility = Visibility.Collapsed;
+        PageImage.Source = null;
+        bool showPage = TextMode.IsChecked != true && (pdf != null || topic.Drawing != null);
+        if (Scroll.ZoomFactor != 1) Scroll.ChangeView(0, 0, 1, true);
+        Scroll.ZoomMode = showPage ? ZoomMode.Enabled : ZoomMode.Disabled;
+        Scroll.HorizontalScrollBarVisibility = showPage ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        Mono.IsEnabled = !showPage;
+        Smaller.IsEnabled = showPage || Reading.FontSize > 11;
+        Larger.IsEnabled = showPage || Reading.FontSize < 32;
+        Heading.Visibility = Reading.Visibility = showPage ? Visibility.Collapsed : Visibility.Visible;
+        Article.Padding = new Thickness(showPage ? 12 : 36);
+        if (showPage) _ = RenderPage(book, topic, pdf);
+        else if (topic.Parts.Count == 0 && (book.Scan != null || pdf != null))
+        {
+            Notice.Text = "No readable text or supported image layer for this page.";
+            Notice.Visibility = Visibility.Visible;
+        }
+        Heading.Text = topic.Title;
+        Reading.Blocks.Clear();
+        var paragraph = new Paragraph();
+        foreach (var part in topic.Parts)
+        {
+            var run = new Run { Text = part.Text };
+            if (part.Fixed) run.FontFamily = new FontFamily("Consolas");
+            if (part.Target >= 0 && part.Target < book.Topics.Count)
+            {
+                var link = new Hyperlink();
+                link.Inlines.Add(run);
+                link.Click += (_, _) => Navigate(part.Target);
+                paragraph.Inlines.Add(link);
+            }
+            else paragraph.Inlines.Add(run);
+        }
+        Reading.Blocks.Add(paragraph);
+        Scroll.ChangeView(null, 0, null, true);
+        syncing = true;
+        Contents.SelectedItem = Contents.Items.OfType<ListViewItem>().FirstOrDefault(i => (int)i.Tag == index);
+        if (Contents.SelectedItem != null) Contents.ScrollIntoView(Contents.SelectedItem);
+        syncing = false;
+        Back.IsEnabled = history.Count > 0;
+        Prev.IsEnabled = index > 0;
+        Next.IsEnabled = index + 1 < book.Topics.Count;
+    }
+
+    private void GoBack(object sender, RoutedEventArgs args)
+    {
+        if (history.TryPop(out int index)) Navigate(index, false);
+    }
+    private void PreviousTopic(object sender, RoutedEventArgs args) => Navigate(current - 1);
+    private void NextTopic(object sender, RoutedEventArgs args) => Navigate(current + 1);
+}
