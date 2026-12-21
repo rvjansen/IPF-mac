@@ -8,6 +8,16 @@ final class Book {
     private(set) var nativePDF: PDFDocument?
     let topics: [Topic]
     let title: String
+    var isDjVu: Bool { handle.map { inf_is_djvu($0) != 0 } ?? false }
+    var contents: [Topic] {
+        guard let handle, isDjVu else { return topics }
+        var count = 0
+        guard let entries = inf_bookmarks(handle, &count) else { return topics }
+        return UnsafeBufferPointer(start: entries, count: count).map {
+            Topic(index: $0.index, title: "\($0.index+1) · \(String(cString: $0.title))",
+                  hidden: false, level: Int($0.level))
+        }
+    }
     var isPDF: Bool { nativePDF != nil || handle.map { inf_is_pdf($0) != 0 } == true }
     var isBookManager: Bool { handle.map { inf_is_boo($0) != 0 } ?? false }
     var codePage: Int { handle.map { Int(inf_code_page($0)) } ?? 0 }
@@ -23,7 +33,7 @@ final class Book {
         case malformed, tooLarge, export, unsupportedPDF, markdown
         var errorDescription: String? {
             switch self {
-            case .markdown: return "Could not export Markdown. Scanned PDFs need a searchable OCR text layer."
+            case .markdown: return "Could not export Markdown. Scanned documents need a searchable OCR text layer."
             case .unsupportedPDF: return "This PDF could not be opened. Check whether it is damaged or requires a password."
             case .malformed: return "This file is incomplete or uses an unsupported book format."
             case .tooLarge: return "This book or topic exceeds the viewer's size limit."

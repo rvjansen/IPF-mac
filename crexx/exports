@@ -15,3 +15,7 @@ _inf_recover
 _inf_is_pdf
 _inf_markdown
 _inf_markdown_pages
+_inf_is_djvu
+_inf_djvu_image
+_inf_bookmarks
+_inf_djvu_raster

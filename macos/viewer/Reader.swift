@@ -32,14 +32,18 @@ final class Session: ObservableObject {
     @Published var hits = [Book.Hit]() {
         didSet { excerpts = Dictionary(uniqueKeysWithValues: hits.map { ($0.index, $0.excerpt) }) }
     }
+    @Published var opening: Task<Void, Never>?
+    @Published var showOCR = false
     @Published var searching = false
     @Published var columns = NavigationSplitViewVisibility.all
     var chapters = Chapters()
     @Published var collapsed = Set<Int>()
 
+    var usesOutline: Bool { pdf != nil || book?.isDjVu == true }
+
     func navigate(to i: Int) {
         guard book?.topics.indices.contains(i) == true else { return }
-        selectedRow = pdf == nil ? i : contents.firstIndex { $0.index == i }
+        selectedRow = usesOutline ? contents.firstIndex { $0.index == i } : i
         if let row = selectedRow { collapsed.subtract(chapters.ancestors[row]) }
         query = ""
         selection = i
@@ -48,7 +52,7 @@ final class Session: ObservableObject {
     func toggle(_ i: Int) {
         if collapsed.remove(i) == nil {
             if let row = selectedRow, chapters.ancestors[row].contains(i) {
-                if pdf == nil { sidebarSelection = i } else { selectedRow = nil }
+                if !usesOutline { sidebarSelection = i } else { selectedRow = nil }
             }
             collapsed.insert(i)
         }
@@ -157,23 +161,42 @@ struct Library: View {
     }
 
     private func load(_ url: URL) {
-        do {
-            let newBook = try Book(url: url)
-            _ = try newBook.text(newBook.topics[0])
-            let pdf = newBook.isPDF ? GraphicsDocument.open(url, book: newBook) : nil
-            if newBook.isPDF && pdf?.pageCount != newBook.topics.count { throw Book.Failure.unsupportedPDF }
-            session.pdf = pdf
-            session.contents = pdf?.contentsRows() ?? newBook.topics
-            session.chapters = Chapters(levels: session.contents.map(\.level))
-            session.collapsed = session.chapters.branches
-            session.history = []
-            session.hits = []
-            session.projectName = url.deletingPathExtension().lastPathComponent
-            session.book = newBook
-            session.query = ""
-            searchFocused = false
-            session.navigate(to: 0)
-        } catch { session.error = error.localizedDescription }
+        session.opening?.cancel()
+        session.opening = nil
+        guard ["djv", "djvu"].contains(url.pathExtension.lowercased()) else {
+            do { try present(Book(url: url), url: url) }
+            catch { session.error = error.localizedDescription }
+            return
+        }
+        session.opening = Task { @MainActor in
+            defer { if !Task.isCancelled { session.opening = nil } }
+            do {
+                let book = try await Task.detached(priority: .userInitiated) { try Book(url: url) }.value
+                guard !Task.isCancelled else { return }
+                try present(book, url: url)
+            } catch {
+                if !Task.isCancelled { session.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func present(_ newBook: Book, url: URL) throws {
+        _ = try newBook.text(newBook.topics[0])
+        let pdf = newBook.isPDF ? GraphicsDocument.open(url, book: newBook) : nil
+        if newBook.isPDF && pdf?.pageCount != newBook.topics.count { throw Book.Failure.unsupportedPDF }
+        if newBook.isDjVu { session.size = 16 }
+        session.showOCR = false
+        session.pdf = pdf
+        session.contents = pdf?.contentsRows() ?? newBook.contents
+        session.chapters = Chapters(levels: session.contents.map(\.level))
+        session.collapsed = session.chapters.branches
+        session.history = []
+        session.hits = []
+        session.projectName = url.deletingPathExtension().lastPathComponent
+        session.book = newBook
+        session.query = ""
+        searchFocused = false
+        session.navigate(to: 0)
     }
 
     private func topicRow(_ topic: Book.Topic, _ i: Int) -> some View {
@@ -251,7 +274,9 @@ struct Library: View {
     private func open() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "inf") ?? .data]
-        panel.allowedContentTypes.append(UTType(filenameExtension: "boo") ?? .data)
+        for ext in ["boo", "djvu", "djv"] {
+            panel.allowedContentTypes.append(UTType(filenameExtension: ext) ?? .data)
+        }
         if panel.runModal() == .OK, let url = panel.url { load(url) }
     }
 
@@ -321,7 +346,7 @@ struct Library: View {
                         Button("Expand all") { session.collapsed.removeAll() }
                         Button("Collapse all") {
                             if let row = session.selectedRow, let parent = session.chapters.ancestors[row].first {
-                                if session.pdf == nil { session.sidebarSelection = parent }
+                                if !session.usesOutline { session.sidebarSelection = parent }
                                 else { session.selectedRow = nil }
                             }
                             session.collapsed = session.chapters.branches
@@ -338,6 +363,9 @@ struct Library: View {
                         session.history.append(old)
                         session.navigate(to: target)
                     }.id(ObjectIdentifier(pdf)).id(darkPDF)
+                } else if book.isDjVu && !session.showOCR && session.query.isEmpty {
+                    DjVuPage(book: book, index: i, size: session.size, dark: darkPDF)
+                        .id(ObjectIdentifier(book)).id(i)
                 } else {
                     Page(book: book, index: i, size: session.size, mono: session.monospaced, query: session.query)
                         .environment(\.openURL, OpenURLAction { url in
@@ -351,6 +379,11 @@ struct Library: View {
                 }
             } else {
                 Button("Open a book…", action: open)
+            }
+        }
+        .overlay {
+            if session.opening != nil {
+                ProgressView("Opening DjVu…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .background(PageKeys(session: session).frame(width: 0, height: 0))
@@ -372,7 +405,7 @@ struct Library: View {
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                 Button("Export IPF…", action: exportSource)
                     .keyboardShortcut("e", modifiers: [.command, .shift])
-                    .disabled(session.book?.isBookManager != false || session.pdf != nil)
+                    .disabled(session.book?.isBookManager != false || session.book?.isDjVu == true || session.pdf != nil)
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
@@ -386,17 +419,22 @@ struct Library: View {
             Button { session.navigate(to: (session.selection ?? -1) + 1) } label: {
                 Label("Next Topic", systemImage: "chevron.right")
             }.disabled((session.selection ?? -1) + 1 >= (session.book?.topics.count ?? 0)).keyboardShortcut("]")
-            if session.pdf != nil {
+            if session.book?.isDjVu == true {
+                Toggle(isOn: $session.showOCR) { Label("Show OCR text", systemImage: "text.viewfinder") }
+                    .help("Switch between the page and its embedded text")
+                    .disabled(!session.query.isEmpty)
+            }
+            if session.pdf != nil || session.book?.isDjVu == true {
                 Menu {
-                    Picker("PDF Appearance", selection: $pdfAppearance) {
+                    Picker("Page Appearance", selection: $pdfAppearance) {
                         ForEach(PDFAppearance.allCases, id: \.self) { mode in
                             Text(mode.rawValue).tag(mode)
                         }
                     }.pickerStyle(.inline)
                 } label: {
-                    Label("PDF Appearance", systemImage: "circle.lefthalf.filled")
+                    Label("Page Appearance", systemImage: "circle.lefthalf.filled")
                 }
-                .help("PDF Appearance — \(pdfAppearance.rawValue)")
+                .help("Page Appearance — \(pdfAppearance.rawValue)")
             } else {
                 Toggle(isOn: $session.monospaced) { Label("Monospaced Text", systemImage: "textformat.abc") }
                     .help("Use a fixed-width font for the entire topic")

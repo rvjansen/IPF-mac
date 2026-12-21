@@ -15,6 +15,11 @@
 <key>LSHandlerRank</key><string>Alternate</string>
 <key>CFBundleTypeExtensions</key><array><string>inf</string></array>
 </dict><dict>
+<key>CFBundleTypeName</key><string>DjVu Document</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>CFBundleTypeExtensions</key><array><string>djvu</string><string>djv</string></array>
+</dict><dict>
 <key>CFBundleTypeName</key><string>PDF Document</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>

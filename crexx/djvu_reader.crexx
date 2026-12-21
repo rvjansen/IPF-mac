@@ -1,0 +1,714 @@
+/* DjVu v3, sections 8, 11-13. All chunk offsets here are zero based.
+   Index text on open, decode shared symbols and page masks on demand. */
+options levelb
+import rxfnsb
+arg args = .string[]
+b = readbinary(args[1])
+n = binlength(b)
+if n < 16 | n > 268435456 then return 1
+if bin2x(binsubstr(b,1,8)) <> '41542654464F524D' then return 1
+limit = big(b,8,4)+12
+if limit > n | limit < 16 then return 1
+s = .int[]
+call tables s
+if args[0] >= 2 then do
+  spec = args[2]
+  d = 0
+  ds = 0
+  m = 0
+  ms = 0
+  d = word(spec,1)
+  ds = word(spec,2)
+  m = word(spec,3)
+  ms = word(spec,4)
+  if d < 0 | ds < 0 | d+ds > n | m < 0 | ms < 2 | m+ms > n then return 1
+  if ds = 1 then return 1
+  inks = palette(b,s,word(spec,7),word(spec,8))
+  if inks <> '' then say 'C '||inks
+  return jb(b,s,d,ds,m,ms,word(spec,5),word(spec,6),args)
+end
+forms = .int[]
+ids = .string[]
+dicts = .string[]
+nav = 0
+files = 1
+forms[1] = 4
+ids[1] = ''
+kind = tag(b,12)
+if kind == 'DJVM' then do
+  if limit < 27 then return 1
+  if tag(b,16) <> 'DIRM' | binbyte(b,25) <> 129 then return 1
+  files = big(b,25,2)
+  len = big(b,20,4)
+  if files < 1 | files > 16384 | len < 3+files*4 | len+24 > limit then return 1
+  nav = 24+len+len%2
+  directory = bzz(b,s,27+files*4,len-3-files*4)
+  posn = 8*files+1
+  if length(directory) < posn then return 1
+  do i = 1 to files
+    forms[i] = big(b,27+4*(i-1),4)
+    flags = x2d(substr(directory,6*files+2*i-1,2))
+    do j = 1 to 1+flags/128+(flags/64)%2
+      first = posn
+      do while posn <= length(directory)
+        if substr(directory,posn,2) == '00' then leave
+        posn = posn+2
+      end
+      if posn > length(directory) | posn-first > 4096 then return 1
+      if j = 1 then ids[i] = substr(directory,first,posn-first)
+      posn = posn+2
+    end
+  end
+end
+else if kind <> 'DJVU' then return 1
+pages = 0
+size = 0
+say 'D'
+total = 0
+chunks = 0
+/* Index dictionaries before resolving page INCL references. */
+do pass = 1 to 2
+  do file = 1 to files
+    p = forms[file]
+    if p < 4 | p+12 > limit then return 1
+    if tag(b,p) <> 'FORM' then return 1
+    endpos = p+8+big(b,p+4,4)
+    if endpos > limit | endpos < p+12 then return 1
+    total = total+endpos-p
+    if total > 2*n then return 1
+    form = tag(b,p+8)
+    if pass = 1 then do
+      dicts[file] = ''
+      if form <> 'DJVI' then iterate
+    end
+    else if form <> 'DJVU' then iterate
+    p = p+12
+    w = 0
+    h = 0
+    text = ''
+    dictionary = '0 0'
+    mask = ''
+    colors = '0 0'
+    rotation = 1
+    partial = 0
+    do while p < endpos
+      chunks = chunks+1
+      if p+8 > endpos | chunks > 200000 then return 1
+      chunk = tag(b,p)
+      size = big(b,p+4,4)
+      p = p+8
+      if p+size > endpos then return 1
+      select
+        when chunk == 'INFO' & size >= 5 then do
+          w = big(b,p,2)
+          h = big(b,p+2,2)
+          if size >= 10 then rotation = binbyte(b,p+10)%8
+        end
+        when chunk == 'Djbz' then do
+          dictionary = p size
+          dicts[file] = dictionary
+        end
+        when chunk == 'INCL' & size <= 2048 & size > 0 then do
+          key = bin2x(binsubstr(b,p+1,size))
+          do k = 1 to files
+            if ids[k] == key & dicts[k] <> '' then dictionary = dicts[k]
+          end
+        end
+        when chunk == 'FGbz' then colors = p size
+        when left(chunk,2) == 'BG' | chunk == 'FG44' | chunk == 'FGjp' then partial = 1
+        when chunk == 'Sjbz' then mask = p size
+        when chunk == 'TXTa' | chunk == 'TXTz' then do
+          if size > 2097152 then return 2
+          if chunk == 'TXTz' then raw = bzz(b,s,p,size)
+          else raw = bin2x(binsubstr(b,p+1,size))
+          if length(raw) >= 6 then do
+            bytes = x2d(left(raw,6))
+            if bytes*2+6 <= length(raw) then text = substr(raw,7,2*bytes)
+          end
+        end
+        otherwise nop
+      end
+      p = p+size+size%2
+    end
+    if pass = 1 then iterate
+    if w < 1 | h < 1 | w*h > 64000000 then return 1
+    pages = pages+1
+    say 'T1 0 Page' pages
+    if mask <> '' then say 'J'||partial dictionary mask w h colors rotation
+    if text <> '' then say 'B0 0 '||text
+  end
+end
+if pages = 0 then return 1
+if nav > 0 & nav+8 <= limit then do
+  if tag(b,nav) == 'NAVM' then do
+    size = big(b,nav+4,4)
+    if nav+8+size <= limit then call outline bzz(b,s,nav+8,size),pages
+  end
+end
+return 0
+
+/* Preorder bookmark records. Only local numeric page destinations are
+   actionable. External links are never opened by the document parser. */
+outline: procedure
+  arg hex = .string, pages = .int
+  if length(hex) < 4 then return
+  entries = x2d(left(hex,4))
+  p = 5
+  pending = .int[]
+  level = 1
+  do i = 1 to entries
+    if p+7 > length(hex) then return
+    children = x2d(substr(hex,p,2))
+    n = 2*x2d(substr(hex,p+2,6))
+    p = p+8
+    if p+n+5 > length(hex) then return
+    label = substr(hex,p,n)
+    p = p+n
+    n = 2*x2d(substr(hex,p,6))
+    p = p+6
+    if p+n-1 > length(hex) then return
+    if n >= 4 & n <= 12 then do
+      url = x2c(substr(hex,p,n))
+      target = substr(url,2)
+      if left(url,1) == '#' & verify(target,'0123456789') = 0 then do
+        if target+0 > 0 & target+0 <= pages & label <> '' then say 'N'||level target label
+      end
+    end
+    p = p+n
+    if level > 1 then pending[level] = pending[level]-1
+    if children > 0 then do
+      level = level+1
+      if level > 64 then return
+      pending[level] = children
+    end
+    do while level > 1
+      if pending[level] > 0 then leave
+      level = level-1
+    end
+  end
+  return
+
+/* FGbz stores BGR triples followed by BZZ-compressed palette indices,
+   one for each placement, not one per library symbol. */
+palette: procedure = .string
+  arg b = .binary, expose s = .int[], start = .int, size = .int
+  if start < 0 | size < 8 | start+size > binlength(b) then return ''
+  if binbyte(b,start+1) <> 128 then return ''
+  count = big(b,start+1,2)
+  skip = 6+count*3
+  if count < 1 | skip >= size then return ''
+  placements = big(b,start+skip-3,3)
+  if placements > 65535 then return ''
+  indices = bzz(b,s,start+skip,size-skip)
+  if length(indices) <> placements*4 then return ''
+  result = ''
+  do i = 1 to length(indices) by 4
+    idx = x2d(substr(indices,i,4))
+    if idx >= count then return ''
+    rgb = bin2x(binsubstr(b,start+4+idx*3,3))
+    assembler append result,rgb
+  end
+  return result
+
+tag: procedure = .string
+  arg b = .binary, p = .int
+  return x2c(bin2x(binsubstr(b,p+1,4)))
+
+big: procedure = .int
+  arg b = .binary, p = .int, count = .int
+  v = 0
+  do j = 1 to count
+    v = v*256+binbyte(b,p+j)
+  end
+  return v
+
+/* Z' registers: interval, code, next byte, end, buffered byte, bit weight.
+   The 251 probability states start at 10, adaptive contexts at 1100. */
+init: procedure
+  arg b = .binary, expose s = .int[], start = .int, size = .int
+  s[1] = 0
+  s[2] = big(b,start,2)
+  s[3] = start+2
+  s[4] = start+size
+  s[6] = 0
+  do i = 1100 to s[0]
+    s[i] = 0
+  end
+  return
+
+zp: procedure = .int
+  arg b = .binary, expose s = .int[], ctx = .int
+  a = s[1]
+  c = s[2]
+  bit = 0
+  z = 32768+a/2
+  idx = 1100+ctx
+  base = 0
+  if ctx >= 0 then do
+    if idx > s[0] then s[idx] = 0
+    k = s[idx]
+    bit = k%2
+    base = 10+4*k
+    z = a+s[base]
+    if z <= c & z < 32768 then do
+      s[1] = z
+      return bit
+    end
+    z = min(z,24576+(z+a)/4)
+  end
+  if z > c then do
+    bit = 1-bit
+    if ctx >= 0 then s[idx] = s[base+3]
+    a = a+65536-z
+    c = c+65536-z
+  end
+  else do
+    if ctx >= 0 then do
+      if a >= s[base+1] then s[idx] = s[base+2]
+    end
+    a = z
+  end
+  do while a >= 32768
+    if s[6] = 0 then do
+      s[5] = 255
+      if s[3] < s[4] then s[5] = binbyte(b,s[3]+1)
+      s[3] = s[3]+1
+      s[6] = 128
+    end
+    a = (2*a)%65536
+    c = (2*c)%65536+(s[5]/s[6])%2
+    s[6] = s[6]/2
+  end
+  s[1] = a
+  s[2] = c
+  return bit
+
+bzz: procedure = .string
+  arg b = .binary, expose s = .int[], start = .int, size = .int
+  if size < 2 then return ''
+  call init b,s,start,size
+  mtf = .int[]
+  freq = .int[]
+  counts = .int[]
+  symbol = .int[]
+  rank = .int[]
+  output = .int[]
+  result = ''
+  i = 0
+  j = 0
+  k = 0
+  do forever
+    n = 0
+    do j = 1 to 24
+      n = 2*n+zp(b,s,-1)
+    end
+    if n = 0 then return result
+    if n > 262144 | n < 2 | length(result)+2*n > 1048576 then return ''
+    divisor = 1
+    if zp(b,s,-1) then divisor = 2+2*zp(b,s,-1)
+    do j = 1 to 256
+      mtf[j] = j-1
+      counts[j] = 0
+      freq[j] = 0
+    end
+    marker = 0
+    prev = 2
+    boost = 4
+    do i = 1 to n
+      if s[3] > s[4]+24 then return ''
+      slot = 1
+      if zp(b,s,prev) = 0 then do
+        slot = 2
+        if zp(b,s,prev+3) = 0 then do
+          span = 2
+          do while span < 256
+            if zp(b,s,span+4) then leave
+            span = span*2
+          end
+          if span = 256 then do
+            if marker <> 0 then return ''
+            marker = i
+            prev = 2
+            iterate
+          end
+          slot = 1
+          do while slot < span
+            slot = slot*2+zp(b,s,span+4+slot)
+          end
+          slot = slot+1
+        end
+      end
+      prev = min(2,slot-1)
+      v = mtf[slot]
+      symbol[i] = v
+      rank[i] = counts[v+1]
+      counts[v+1] = counts[v+1]+1
+      boost = boost+boost/divisor
+      if boost > 268435456 then do
+        boost = boost/16777216
+        do j = 1 to 4
+          freq[j] = freq[j]/16777216
+        end
+      end
+      score = boost
+      if slot <= 4 then score = score+freq[slot]
+      do while slot > 4
+        mtf[slot] = mtf[slot-1]
+        slot = slot-1
+      end
+      do while slot > 1
+        if score < freq[slot-1] then leave
+        mtf[slot] = mtf[slot-1]
+        freq[slot] = freq[slot-1]
+        slot = slot-1
+      end
+      mtf[slot] = v
+      freq[slot] = score
+    end
+    if marker < 2 then return ''
+    offset = 2
+    do j = 1 to 256
+      count = counts[j]
+      counts[j] = offset
+      offset = offset+count
+    end
+    k = 1
+    do i = n-1 to 1 by -1
+      if k = marker | k > n then return ''
+      output[i] = symbol[k]
+      k = counts[output[i]+1]+rank[k]
+    end
+    if k <> marker then return ''
+    do i = 1 to n-1
+      pair = d2x(output[i],2)
+      assembler append result,pair
+    end
+  end
+  return ''
+
+tables: procedure
+  arg expose s = .int[]
+  /* DjVu v3 specification table 9, packed delta, threshold, MPS and LPS. */
+  data = '8000000054918000000003048000000004036bbd10a505016bbd10a506025d451f2807035d451f28080451b92bd30905'
+  data = data||'51b92bd30A06481336e30B07481336e30C083fd5408c0D093fd5408c0E0A38b148fd0F0B38b148fd100C3275505d110D'
+  data = data||'3275505d120E2cfd56d0130F2cfd56d0141028255c71151128255c71161223ab615b171323ab615b18141f8765a51915'
+  data = data||'1f8765a51A161bbb69621B171bbb69621C1818456ca21D1918456ca21E1A15236f741F1B15236f74201C125371e6211D'
+  data = data||'125371e6221E0fcf7404231F0fcf740424200d9575d625210d9575d626220b9d776827230b9d7768282409e378c22925'
+  data = data||'09e378c22A26086179ea2B27086179ea2C2807117ae72D2907117ae72E2A05f17bbe2F2B05f17bbe302C04f97c75312D'
+  data = data||'04f97c75322E04257d0f332F04257d0f343003717d91353103717d91363202d97dfe373302d97dfe383402597e5a3935'
+  data = data||'02597e5a3A3601ed7ea63B3701ed7ea63C3801937ee63D3901937ee63E3A01497f1a3F3B01497f1a403C010b7f45413D'
+  data = data||'010b7f45423E00d57f6b433F00d57f6b444000a57f8d454100a57f8d4642007b7faa4743007b7faa484400577fc34945'
+  data = data||'00577fc34A46003b7fd74B47003b7fd74C4800237fe74D4900237fe74E4A00137ff24F4B00137ff2504C00077ffa514D'
+  data = data||'00077ffa524E00017fff514F00017fff525056950000095524ee000056E28000000005060d30000058B0481a0000598F'
+  data = data||'048100005A8A357900005B8D017a00005C7024ef00005D87007b00005E68197800005F8500280000606410ca00006181'
+  data = data||'000d000052620b5d0000637F003400004C48078a0000657D00a000004666050f0000677B01170000423C035800006979'
+  data = data||'01ea00006A6E023400006B7701440000426C017300006D75023400003C3600f500006F7303530000383000a100004571'
+  data = data||'05c500007286011a0000413B03cf0000748401aa00003D3702850000768202860000393301ab0000788003d30000352F'
+  data = data||'011a00007A7E05c50000312900ba00007C3E08ad00002B25007a000048420ccc0000271F01eb00003C36130200002119'
+  data = data||'02e6000038321b8100001D83045e0000342E24ef0000171106900000302828650000170F09de00002A88398700008907'
+  data = data||'0dc8000026202c990000158B10ca00008CAC3b5f00000F090b5d00008EAA569500000955078a000090A8800000008DF8'
+  data = data||'050f000092A624ee000093F70358000094A40d30000095C50234000096A204810000975F0173000098A0017a000099AD'
+  data = data||'00f500009A9E007b00009BA500a10000469C002800009DA1011a0000423C000d0000519F01aa00003E38003400004B47'
+  data = data||'028600003A3400a0000045A303d30000363001170000413B05c50000322A01ea0000A7AB08ad00002C260144000041A9'
+  data = data||'0ccc00002820023400003B3513020000221A03530000372F1b8100001EAE05c50000AFC124ef0000181203cf0000B1BF'
+  data = data||'2b740000B2DE02850000B3BD201d0000B4DA01ab0000B5BB17150000B6D8011a0000B7B90fb70000B8D600ba0000453D'
+  data = data||'0a670000BAD401eb00003B3506e70000BCD202e60000373104960000BED0045e0000332D030d0000C0CE069000002F27'
+  data = data||'02060000C2CC09de000029C301550000C4CA0dc80000251F00e10000C6C82b740000C7F3009400004840201d0000C9EF'
+  data = data||'018800003E3817150000CBED025200003A340fb70000CDEB0383000036300a670000CFE905470000322C06e70000D1E7'
+  data = data||'07e200002E2604960000D3E50bc000002822030d0000D5E311780000241C02060000D7E119da00001E1601550000D9DF'
+  data = data||'24ef00001A1000e10000DBDD320e000014DC00940000473F432a00000E08018800003D37447d00000EE0025200003933'
+  data = data||'5ece0000080203830000352F80000000E45705470000312B481a0000E6F607e200002D2535790000E8F40bc000002721'
+  data = data||'24ef0000EAEE11780000231B197800008AEC19da00001D1528650000181024ef0000190F39870000F008320e000013F1'
+  data = data||'2c99000016F2432a00000D073b5f0000100A447d00000DF5569500000A025ece0000070180000000F45380000000F9FA'
+  data = data||'569500000A02481a0000598F481a0000E6F6'
+  do i = 0 to 250
+    p = 12*i+1
+    s[10+4*i] = x2d(substr(data,p,4))
+    s[11+4*i] = x2d(substr(data,p+4,4))
+    s[12+4*i] = x2d(substr(data,p+8,2))
+    s[13+4*i] = x2d(substr(data,p+10,2))
+  end
+  return
+
+/* Sparse binary decision trees for JB2 numbers. Each node stores one
+   probability state and two child offsets. Forced branches consume no bits. */
+num: procedure = .int
+  arg b = .binary, expose s = .int[], tree = .int, lo = .int, hi = .int
+  node = 4000+3*tree
+  cut = 0
+  phase = 1
+  negative = 0
+  step = 0
+  do forever
+    bit = 0
+    if lo >= cut then bit = 1
+    else if hi >= cut then bit = zp(b,s,node)
+    child = 1101+node+bit
+    if child > s[0] then s[child] = 0
+    if s[child] = 0 then do
+      if s[7] > 200000 then do
+        s[8] = 1
+        return 0
+      end
+      s[child] = s[7]
+      s[7] = s[7]+3
+    end
+    node = s[child]
+    select
+      when phase = 1 then do
+        negative = 1-bit
+        if negative then do
+          tmp = lo
+          lo = -hi-1
+          hi = -tmp-1
+        end
+        phase = 2
+        cut = 1
+      end
+      when phase = 2 & bit = 1 then cut = cut*2+1
+      when phase = 2 then do
+        phase = 3
+        step = (cut+1)/2
+        if step = 1 then do
+          cut = 0
+          leave
+        end
+        step = step/2
+        cut = cut-step
+      end
+      when step = 1 then do
+        cut = cut+bit-1
+        leave
+      end
+      otherwise do
+        step = step/2
+        cut = cut+(2*bit-1)*step
+      end
+    end
+  end
+  if negative then return -cut-1
+  return cut
+
+/* Decode a shared dictionary followed by one mask. Symbols are retained
+   with two white border pixels on each side for context lookup. */
+jb: procedure = .int
+  arg b = .binary, expose s = .int[], dict = .int, ds = .int, mask = .int, ms = .int, width = .int, height = .int, expose cached = .string[]
+  pixels = .int[]
+  glyphs = .string[]
+  model = .int[]
+  work = 0
+  delta = 0
+  center = 0
+  v = 0
+  u = 0
+  wide = .int[]
+  tall = .int[]
+  widths = .int[]
+  serial = .int[]
+  trimX = .int[]
+  trimY = .int[]
+  librarySize = 0
+  id = 0
+  w = 0
+  h = 0
+  j = 0
+  x = 0
+  y = 0
+  rightEdge = 0
+  rowX = 1
+  rowY = height
+  y1 = height
+  y2 = height
+  y3 = height
+  do pass = 1 to 2
+    if pass = 1 then do
+      if ds = 0 then iterate
+      /* The host retains the last decoded Djbz as symbol records. */
+      if cached[0] > 2 then do
+        do j = 3 to cached[0]
+          entry = cached[j]
+          id = id+1
+          serial[id] = id
+          widths[id] = word(entry,2)
+          trimX[id] = word(entry,4)
+          trimY[id] = word(entry,5)
+          wide[id] = word(entry,6)
+          tall[id] = word(entry,7)
+          /* Cached placements already have their pixels in the host. */
+        end
+        librarySize = id
+        iterate
+      end
+      call init b,s,dict,ds
+    end
+    else call init b,s,mask,ms
+    s[7] = 4100
+    s[8] = 0
+    rec = num(b,s,1,0,11)
+    if rec = 9 then do
+      if num(b,s,15,0,262142) <> librarySize then return 1
+      rec = num(b,s,1,0,11)
+    end
+    if rec <> 0 then return 1
+    iw = num(b,s,2,0,262142)
+    ih = num(b,s,2,0,262142)
+    if iw <> (pass-1)*width | ih <> (pass-1)*height then return 1
+    if zp(b,s,0) then return 1
+    do record = 1 to 65535
+      rec = num(b,s,1,0,11)
+      if s[8] | s[3] > s[4]+24 then return 1
+      if rec = 11 then leave
+      if rec = 0 then return 1
+      if pass = 1 & rec <> 2 & rec <> 5 & rec <> 9 & rec <> 10 then return 1
+      if rec = 9 then do
+        do j = 5100 to s[0]
+          s[j] = 0
+        end
+        s[7] = 4100
+        iterate
+      end
+      if rec = 10 then do
+        count = num(b,s,13,0,262142)
+        if count > 16384 then return 1
+        do j = 1 to count
+          ignored = num(b,s,14,0,255)
+        end
+        iterate
+      end
+      ref = 0
+      if rec >= 4 & rec <= 7 then do
+        if librarySize = 0 then return 1
+        ref = 1+num(b,s,3,0,librarySize-1)
+        if ref < 1 | ref > librarySize then return 1
+        w = wide[ref]
+        h = tall[ref]
+        if rec <> 7 then do
+          w = w+num(b,s,6,-262143,262142)
+          h = h+num(b,s,7,-262143,262142)
+        end
+      end
+      else do
+        w = num(b,s,4,0,262142)
+        h = num(b,s,5,0,262142)
+      end
+      if w < 0 | h < 0 | w > 16384 | h > 16384 then return 1
+      if rec <> 7 then do
+        id = id+1
+        pitch = w+4
+        /* Only the two preceding rows are needed for direct coding.
+           Rebuild a padded reference plane only for refined symbols. */
+        work = work+pitch*(h+4)
+        if work > 32000000 then return 2
+        do j = 1 to 3*pitch
+          pixels[j] = 0
+        end
+        if ref > 0 then do
+          delta = wide[ref]+4
+          center = 2*delta+3
+          area = delta*(tall[ref]+4)
+          work = work+area
+          if area > 2000000 | work > 32000000 then return 2
+          do j = 1 to area
+            model[j] = 0
+          end
+          if ref <= cached[0]-2 then pattern = word(cached[ref+2],8)
+          else pattern = glyphs[ref]
+          do v = 0 to tall[ref]-1
+            base = (v+trimY[ref])*widths[ref]+trimX[ref]+1
+            do u = 0 to wide[ref]-1
+              model[center+v*delta+u] = substr(pattern,base+u,1) == '1'
+            end
+          end
+        end
+        bits = ''
+        xmin = w
+        xmax = -1
+        ymin = h
+        ymax = -1
+        do v = 0 to h-1
+          current = (v%3)*pitch+3
+          prior = ((v+2)%3)*pitch+3
+          older = ((v+1)%3)*pitch+3
+          do u = 0 to w-1
+            at = current+u
+            above = prior+u
+            ctx = pixels[above-1]*4+pixels[above]*2+pixels[above+1]
+            if ref = 0 then do
+              top = older+u
+              ctx = ctx*8+pixels[above-2]*64+pixels[above+2]*4+pixels[at-2]*2+pixels[at-1]
+              ctx = ctx+pixels[top-1]*512+pixels[top]*256+pixels[top+1]*128
+              ctx = ctx+2
+            end
+            else do
+              ctx = ctx*256+pixels[at-1]*128
+              rx = u+(wide[ref]+1)/2-(w+1)/2
+              ry = v+tall[ref]/2-h/2
+              if rx >= -1 & rx <= wide[ref] & ry >= -1 & ry <= tall[ref] then do
+                r = center+rx+ry*delta
+                ctx = ctx+model[r-delta]*64+model[r-1]*32+model[r]*16+model[r+1]*8
+                ctx = ctx+model[r+delta-1]*4+model[r+delta]*2+model[r+delta+1]
+              end
+              ctx = ctx+1026
+            end
+            black = zp(b,s,ctx)
+            pixels[at] = black
+            if black then do
+              xmin = min(xmin,u)
+              xmax = max(xmax,u)
+              ymin = min(ymin,v)
+              ymax = max(ymax,v)
+            end
+            digit = d2c(48+black)
+            assembler append bits,digit
+          end
+        end
+        if xmax < 0 then do
+          xmin = 0
+          ymin = 0
+          xmax = w-1
+          ymax = h-1
+        end
+        say 'S' w h xmin ymin||' '||(xmax-xmin+1) (ymax-ymin+1) bits
+        if rec = 1 | rec = 2 | rec = 4 | rec = 5 then do
+          librarySize = librarySize+1
+          serial[librarySize] = id
+          wide[librarySize] = xmax-xmin+1
+          tall[librarySize] = ymax-ymin+1
+          glyphs[librarySize] = bits
+          widths[librarySize] = w
+          trimX[librarySize] = xmin
+          trimY[librarySize] = ymin
+        end
+      end
+      if rec = 2 | rec = 5 then iterate
+      if pass = 1 then return 1
+      if rec = 8 then do
+        x = num(b,s,8,1,width)
+        y = num(b,s,9,1,height)-h+1
+      end
+      else do
+        if zp(b,s,1) then do
+          x = rowX+num(b,s,12,-262143,262142)
+          y = rowY+num(b,s,16,-262143,262142)-h+1
+          rowX = x
+          rowY = y
+          y1 = y
+          y2 = y
+          y3 = y
+        end
+        else do
+          x = rightEdge+num(b,s,10,-262143,262142)
+          y = y1+y2+y3-min(y1,y2,y3)-max(y1,y2,y3)+num(b,s,11,-262143,262142)
+          y3 = y2
+          y2 = y1
+          y1 = y
+        end
+        rightEdge = x+w-1
+      end
+      if rec = 7 then say 'P' serial[ref] (x-1-trimX[ref]) (height-y-h+1-trimY[ref])
+      else say 'P' id||' '||(x-1) (height-y-h+1)
+    end
+    if rec <> 11 then return 1
+    if pass = 1 then say 'D'
+  end
+  return 0

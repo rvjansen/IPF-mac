@@ -29,11 +29,16 @@ static void init_decimal(void) { CALL_PLUGIN_INITIALIZER(CREXX_STATIC_DECIMAL_PL
 extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_boo_reader, rxforge_pkg_inf2ipf, rxforge_pkg_library;
 
 extern const rxvm_forge_package_v1 rxforge_pkg_inf_layout, rxforge_pkg_boo_layout,
-    rxforge_pkg_classlib, rxforge_pkg_bitmap, rxforge_pkg_pdf_reader;
+    rxforge_pkg_classlib, rxforge_pkg_bitmap, rxforge_pkg_pdf_reader, rxforge_pkg_djvu_reader;
 
+typedef struct { char **v; int n, cap, error; size_t bytes; } fields;
 struct inf_book {
+    inf_bookmark *bookmarks;
+    size_t bookmark_count;
+    fields dictionary;
+    int dict_offset;
     char *path, *layout, *title;
-    int boo, pdf;
+    int boo, pdf, djvu;
     size_t total;
     inf_page *pages;
     FILE *source;
@@ -253,7 +258,6 @@ static char *convert(int page, const char *input, int to_utf8) {
 #endif
 }
 
-typedef struct { char **v; int n, cap, error; size_t bytes; } fields;
 static void push(fields *a, char *owned) {
     if (!owned || a->error) goto fail;
     a->bytes += strlen(owned)+1;
@@ -355,6 +359,20 @@ static void *grow(const void *p, size_t n, size_t size) {
     if (n && (n & (n-1))) return (void *)p;
     return realloc((void *)p,(n ? 2*n : 1)*size);
 }
+/* DjVu strings are hex-encoded UTF-8 so that line breaks and control
+   characters cannot introduce layout records. Decode in place. */
+static int decode_text(char *s) {
+    char *dst = s;
+    for (; *s; s+=2) {
+        if (!s[1]) return 0;
+        int byte = (s[0] <= '9' ? s[0]-'0' : s[0]-'A'+10)*16
+                 + (s[1] <= '9' ? s[1]-'0' : s[1]-'A'+10);
+        *dst++ = byte < 32 && byte != 9 ? '\n' : byte;
+    }
+    *dst = 0;
+    return 1;
+}
+
 static int parse_layout(inf_book *b) {
     char *s = b->layout;
     inf_page *page = NULL;
@@ -377,6 +395,19 @@ static int parse_layout(inf_book *b) {
             page->title = s+n+1;
             block = NULL;
         } else if (!page) return INF_INVALID;
+        else if (tag == 'N' && b->djvu) {
+            int level,number,n;
+            if (sscanf(s,"%d %d %n",&level,&number,&n)!=2 || number<1 ||
+                (size_t)number>b->total || !decode_text(s+n)) return INF_INVALID;
+            inf_bookmark *items = grow(b->bookmarks,b->bookmark_count,sizeof(*items));
+            if (!items) return INF_LIMIT;
+            b->bookmarks = items;
+            items[b->bookmark_count++] = (inf_bookmark){s+n,level,(size_t)number-1};
+        }
+        else if (tag == 'J' && b->djvu && s[0] && s[1]==' ') {
+            page->partial = s[0]=='1';
+            page->drawing = s+2;
+        }
         else if (tag == 'G') page->drawing = s;
         else if (tag == 'A') {
             int *a = grow(page->automatic,page->auto_count,sizeof(int));
@@ -405,6 +436,7 @@ static int parse_layout(inf_book *b) {
                     end = next+1;
                 }
                 *out = 0;
+                if (b->djvu && !decode_text(s+4)) return INF_INVALID;
             }
         } else if (block && (tag == 'L' || tag == 'F')) {
             inf_span *spans = grow(block->spans,block->span_count,sizeof(*spans));
@@ -421,7 +453,7 @@ static int parse_layout(inf_book *b) {
         } else return INF_INVALID;
         s = end;
     }
-    if (!b->title || !b->total || (!b->boo && !b->pdf && b->total != (size_t)b->records[0])) return INF_INVALID;
+    if (!b->title || !b->total || (!b->boo && !b->pdf && !b->djvu && b->total != (size_t)b->records[0])) return INF_INVALID;
     for (size_t i=0; i<b->total; i++) {
         page = &b->pages[i];
         size_t len = 1;
@@ -506,7 +538,12 @@ inf_book *inf_open(const char *path, int *status) {
     const char *suffix = strrchr(path,'.');
     b->boo = suffix && !strcasecmp(suffix,".boo");
     b->pdf = suffix && !strcasecmp(suffix,".pdf");
-    if (b->pdf) {
+    b->djvu = suffix && (!strcasecmp(suffix,".djvu") || !strcasecmp(suffix,".djv"));
+    if (b->djvu) {
+        if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
+        push(&a,strdup(path));
+        rc = a.error;
+    } else if (b->pdf) {
         if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
         rc = pdf_fields(b,&a);
     } else if (b->boo) {
@@ -530,11 +567,12 @@ inf_book *inf_open(const char *path, int *status) {
     if (!rc) rc = a.error;
     const rxvm_forge_package_v1 *renderer = &rxforge_pkg_inf_layout;
     if (b->boo) renderer = &rxforge_pkg_boo_layout;
+    if (b->djvu) renderer = &rxforge_pkg_djvu_reader;
     if (b->pdf) renderer = &rxforge_pkg_pdf_reader;
     if (!rc) rc = run_module(&layout,renderer,a.n,a.v);
     b->layout = layout.text;
     if (!rc) rc = parse_layout(b);
-    if (!rc && b->pdf) {
+    if (!rc && (b->pdf || b->djvu)) {
         char *base = strrchr(b->path,'/');
         b->title = base ? base+1 : b->path;
 #ifdef _WIN32
@@ -560,6 +598,8 @@ void inf_close(inf_book *b) {
         free((void *)p->blocks);
         free((void *)p->text);
     }
+    clear_fields(&b->dictionary);
+    free(b->bookmarks);
     free(b->pages);
     free(b->layout);
     free(b->path);
@@ -571,6 +611,11 @@ void inf_close(inf_book *b) {
 }
 
 const char *inf_title(const inf_book *b) { return b->title; }
+const inf_bookmark *inf_bookmarks(const inf_book *b,size_t *count) {
+    *count = b->bookmark_count;
+    return b->bookmarks;
+}
+int inf_is_djvu(const inf_book *b) { return b->djvu; }
 int inf_is_pdf(const inf_book *b) { return b->pdf; }
 int inf_is_boo(const inf_book *b) { return b->boo; }
 size_t inf_topic_count(const inf_book *b) { return b->total; }
@@ -616,7 +661,7 @@ char *inf_search(const inf_book *b, const char *query) {
 
 unsigned char *inf_bitmap(const inf_book *b,uint32_t offset,size_t *length) {
     *length = 0;
-    if (!b || b->boo || b->pdf) return NULL;
+    if (!b || b->boo || b->pdf || b->djvu) return NULL;
     char value[16];
     snprintf(value,sizeof value,"%u",offset);
     char *args[] = { b->path,value,NULL };
@@ -721,7 +766,7 @@ char *inf_markdown(const inf_book *book) {
     fields a = {0};
     for (size_t i=0; i<book->total && !a.error; i++) {
         const inf_page *p = &book->pages[i];
-        if (book->pdf) {
+        if (book->pdf || book->djvu) {
             markdown_page(&a,i,p->text);
             continue;
         }
@@ -735,4 +780,141 @@ char *inf_markdown(const inf_book *book) {
         }
     }
     return render_markdown(&a);
+}
+
+/* The cREXX decoder emits a bitmap once per symbol, then placements
+   relative to the upper left corner. Paint the mask with its optional palette. */
+static unsigned char *djvu_render(inf_book *b,size_t index,size_t *width,size_t *height,
+                                  int *bits_per_pixel) {
+    const inf_page *page = inf_get_page(b,index);
+    if (!page || !b->djvu || !page->drawing || !width || !height) return NULL;
+    int w,h,rotation,dict;
+    if (sscanf(page->drawing,"%d %*d %*d %*d %d %d %*d %*d %d",&dict,&w,&h,&rotation)!=4 ||
+        w<1 || h<1 || (size_t)w*h>64000000) return NULL;
+    char *args[] = {b->path,(char *)page->drawing,NULL};
+    inf_book out = {0};
+    typedef struct { int w,h; char *bits; } symbol;
+    symbol *symbols = NULL;
+    unsigned char *image = NULL;
+    int count = 0, placements = 0;
+    size_t work = 0;
+    fields *cache = &b->dictionary;
+    int reuse = dict && dict == b->dict_offset && cache->n > 2;
+    if (reuse) {
+        free(cache->v[1]);
+        cache->v[1] = strdup(page->drawing);
+        if (!cache->v[1]) goto fail;
+    }
+    if (run_module(&out,&rxforge_pkg_djvu_reader,reuse ? cache->n : 2,
+                   reuse ? cache->v : args) || !out.text) goto fail;
+    int saving = dict && !reuse;
+    if (saving) {
+        b->dict_offset = 0;
+        clear_fields(cache);
+        *cache = (fields){0};
+        push(cache,strdup(b->path));
+        push(cache,strdup(page->drawing));
+    }
+    int swap = rotation == 5 || rotation == 6;
+    size_t cols = swap ? h : w, rows = swap ? w : h;
+    // Palette records precede all shapes. Preserve the RGB API for callers
+    // that require it, but let the viewer cache uncoloured pages as bits.
+    int mono = bits_per_pixel && strncmp(out.text,"C ",2);
+    size_t stride = mono ? (cols+7)/8 : cols*3;
+    image = malloc(stride*rows);
+    if (!image) goto fail;
+    memset(image,255,stride*rows);
+    const char *colors = NULL;
+    size_t remaining = 0;
+    // Already decoded symbols stay in the host. Read those records first,
+    // then append the page-specific symbols and draw their placements.
+    char *next = out.text;
+    int cached = reuse ? 2 : cache->n;
+    while ((reuse && cached < cache->n) || *next) {
+        char *line, *end;
+        if (reuse && cached < cache->n) {
+            line = cache->v[cached++];
+            end = line+strlen(line);
+        } else {
+            line = next;
+            end = strchr(line,'\n');
+            if (!end) goto fail;
+            *end = 0;
+            next = end+1;
+        }
+        int x,y,id,n=0;
+        if (saving && !strcmp(line,"D")) {
+            saving = 0;
+            if (!cache->error) b->dict_offset = dict;
+        } else if (!strncmp(line,"C ",2)) {
+            colors = line+2;
+            remaining = end-colors;
+        } else if (sscanf(line,"S %d %d %*d %*d %*d %*d %n",&x,&y,&n)==2 && n>0) {
+            if (x<0 || y<0 || (size_t)x*y != (size_t)(end-line-n)) goto fail;
+            if (saving) push(cache,strdup(line));
+            symbol *more = grow(symbols,count,sizeof(*symbols));
+            if (!more) goto fail;
+            symbols = more;
+            symbols[count++] = (symbol){x,y,line+n};
+        } else if (sscanf(line,"P %d %d %d",&id,&x,&y)==3 && id>0 && id<=count) {
+            symbol mark = symbols[id-1];
+            unsigned int ink = 0;
+            if (remaining >= 6) {
+                if (sscanf(colors,"%6x",&ink)!=1) goto fail;
+                colors += 6;
+                remaining -= 6;
+            }
+            work += (size_t)mark.w*mark.h;
+            if (work>128*1024*1024) goto fail;
+            for (int j=0; j<mark.h; j++) {
+                if ((unsigned)(y+j)>=(unsigned)h) continue;
+                if (mono && rotation != 2 && !swap) {
+                    unsigned char *row = image+(y+j)*stride;
+                    const char *bits = mark.bits+j*mark.w;
+                    for (int i=0; i<mark.w; i++) {
+                        unsigned col = x+i;
+                        if (col<cols && bits[i]=='1') row[col/8] &= ~(128u >> (col%8));
+                    }
+                    continue;
+                }
+                for (int i=0; i<mark.w; i++)
+                    if ((unsigned)(x+i)<(unsigned)w && mark.bits[j*mark.w+i]=='1') {
+                        int col = x+i, row = y+j, offset = row*w+col;
+                        if (rotation == 2) offset = w*h-1-offset;
+                        if (rotation == 5) offset = col*h+h-1-row;
+                        if (rotation == 6) offset = (w-1-col)*h+row;
+                        if (mono) {
+                            size_t c = offset%cols;
+                            image[(offset/cols)*stride+c/8] &= ~(128u >> (c%8));
+                            continue;
+                        }
+                        unsigned char *dst = image+3*offset;
+                        dst[0] = ink;
+                        dst[1] = ink>>8;
+                        dst[2] = ink>>16;
+                    }
+            }
+            placements++;
+        } else goto fail;
+    }
+    if (!placements) goto fail;
+    if (bits_per_pixel) *bits_per_pixel = mono ? 1 : 24;
+    *width = cols;
+    *height = rows;
+    free(out.text);
+    free(symbols);
+    return image;
+fail:
+    free(image);
+    free(out.text);
+    free(symbols);
+    return NULL;
+}
+
+unsigned char *inf_djvu_image(inf_book *b,size_t index,size_t *width,size_t *height) {
+    return djvu_render(b,index,width,height,NULL);
+}
+
+unsigned char *inf_djvu_raster(inf_book *b,size_t index,size_t *width,size_t *height,int *bits) {
+    return djvu_render(b,index,width,height,bits);
 }

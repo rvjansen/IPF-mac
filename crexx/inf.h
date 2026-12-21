@@ -32,12 +32,25 @@ typedef struct {
     size_t block_count, auto_count;
     const inf_block *blocks;
     const int *automatic;
-    const char *drawing; /* PDF display list, NULL for native fallback */
+    const char *drawing; /* PDF display list or DjVu mask descriptor, NULL for native fallback */
+    int partial; /* additional DjVu image layers not rendered */
 } inf_page;
 /* UTF-8 Markdown. Caller releases the result with free(). */
 char *inf_markdown(const inf_book *book);
 char *inf_markdown_pages(const char *const *pages, size_t count);
 const char *inf_title(const inf_book *);
+typedef struct {
+    const char *title;
+    int level;
+    size_t index;
+} inf_bookmark;
+const inf_bookmark *inf_bookmarks(const inf_book *, size_t *count);
+int inf_is_djvu(const inf_book *);
+/* Top-down RGB24 JB2 foreground, caller releases with free(). */
+unsigned char *inf_djvu_image(inf_book *, size_t index, size_t *width, size_t *height);
+/* As above, returning either packed 1-bit gray (MSB first, byte-aligned
+   rows, 1 means white) or RGB24. The final parameter receives 1 or 24. */
+unsigned char *inf_djvu_raster(inf_book *, size_t index, size_t *width, size_t *height, int *bits);
 int inf_is_pdf(const inf_book *);
 int inf_is_boo(const inf_book *);
 const inf_page *inf_get_page(const inf_book *, size_t index);

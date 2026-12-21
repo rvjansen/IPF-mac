@@ -85,7 +85,7 @@ static int publish(const char *from,const char *to) {
 }
 
 int inf_recover(const inf_book *book,const char *folder) {
-    if (!book || inf_is_boo(book) || inf_is_pdf(book) || !folder || !*folder) return INF_INVALID;
+    if (!book || inf_is_boo(book) || inf_is_pdf(book) || inf_is_djvu(book) || !folder || !*folder) return INF_INVALID;
     size_t n = strlen(folder);
     project p = {0};
     p.folder = malloc(n+24);

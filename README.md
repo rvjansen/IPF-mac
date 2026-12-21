@@ -1,7 +1,7 @@
 # infviewer
 
 The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
-and IBM BookManager books, with experimental PDF support. Run the following
+and IBM BookManager books, with experimental PDF and DjVu support. Run the following
 commands from the repository root.
 
 On macOS, run `make` to build the viewer and all three command-line tools.
@@ -68,6 +68,7 @@ The standalone tool uses the same [cREXX formatter](crexx/markdown.crexx).
 make book2md
 macos/build/bin/book2md manual.inf
 macos/build/bin/book2md reference.boo reference.md
+macos/build/bin/book2md scans.djvu scans.md
 macos/build/bin/book2md searchable.pdf -
 ```
 
@@ -80,7 +81,7 @@ the first row as the header. Fixed-width examples and irregular grids
 remain in fenced blocks. The exporter omits embedded artwork and keeps link
 text. It writes UTF-8 and limits input fields and output to 64 MiB each.
 
-PDF export uses existing text or OCR layers, with page numbers as headings.
+PDF and DjVu export uses existing text or OCR layers, with page numbers as headings.
 It skips pages without text and fails if the entire PDF has no extractable
 text. It does not perform OCR. Reading order and table boundaries depend on
 the text layer. On macOS, the viewer and CLI can also use the built-in
@@ -106,9 +107,41 @@ and publishes it only when the project is complete. The VM bridge
 limits each of the input and output text buffers to 64 MiB. Bitmap files
 are separate. See the [recovery notes](macos/README.md) for limitations.
 
-## PDF appearance
+## Read DjVu scans
 
-Use the half-filled circle in the PDF toolbar to choose **Automatic** (the
+Open a single-page or bundled `.djvu` or `.djv` file with Command-O.
+The contents pane uses internal page-number bookmarks when available.
+The arrow keys and Page Up and Page Down go through every page.
+Use **Show OCR text** to switch between the scan and its embedded text.
+Search switches to the text view to highlight matches. Clear the query to
+return to the previous view. Markdown export uses the embedded text.
+
+The [cREXX decoder](crexx/djvu_reader.crexx) implements the container, BZZ
+compression, Z′ arithmetic coding, JB2 symbol dictionaries and foreground
+masks, FGbz palettes, text and bookmarks. The C host composites the symbols
+into RGB pixels. No external DjVu library or converter is required. See the
+[DjVu v3 specification](https://www.epapyrus.jp/docs/techinfo/DjVu3Spec.pdf),
+especially sections 8 and 11–13.
+
+Pages fit the viewing area automatically. Use the size controls to zoom
+relative to that fit. Full-resolution monochrome scans use a one-bit cache
+and the viewer prepares the next page after navigation settles. A dense cover or a large shared dictionary can
+take several seconds on first access. The viewer caches recently viewed
+images and the engine reuses the most recent shared dictionary.
+The prototype handles bundled version 1 directories and local numeric
+bookmark targets. It skips photographic backgrounds and unsupported
+foreground layers, including IW44, JPEG and MMR. The viewer indicates
+partial rendering and offers embedded text when no mask is available.
+Indirect documents are unsupported. Files are limited to 256 MiB and pages
+to 64 million pixels. Decoder limits may also exclude unusually complex
+symbols and large compressed text blocks.
+
+Run `make engine-check` for the portable decoder tests and
+`make -C macos djvu-check` for the viewer integration tests.
+
+## PDF and DjVu appearance
+
+Use the half-filled circle in the page toolbar to choose **Automatic** (the
 default, following macOS), **Light** (original page) or **Dark** (charcoal
 paper and pale text). The viewer remembers this preference across launches.
 Dark mode preserves saturated colours but can change grayscale photographs
@@ -205,7 +238,7 @@ in [forge.mk](crexx/forge.mk). On macOS, `make crexx-library` also builds
 `macos/build/libinf.dylib` with the runtime linked in.
 
 Open with `inf_open(path, &status)`, check for NULL and close with
-`inf_close(book)`. BookManager and PDF files use the .boo and .pdf extensions. Keep the
+`inf_close(book)`. Use .boo for BookManager, .pdf for PDF and .djvu or .djv for DjVu. Keep the
 source file unchanged and accessible throughout the handle's lifetime.
 Bitmap decoding and export read from it on demand.
 
@@ -229,7 +262,7 @@ Use the handle from one thread at a time.
 ## Low-level INF records
 
 `inf_records(book, &count)` returns a borrowed array of signed 64-bit
-integers valid until close. BookManager and PDF handles have no HSP records.
+integers valid until close. BookManager, PDF and DjVu handles have no HSP records.
 [inf_layout.crexx](crexx/inf_layout.crexx) assembles the rich pages from
 the events, including word spacing, link spans and literal blocks. It
 decodes CP437 and CP850 text. The native host handles other legacy codecs,

@@ -48,7 +48,7 @@ APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
 viewer: build/bin/rxipfc build/libinf.a
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources"
-	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/Reader.swift -o "$(APP)/MacOS/infviewer"
+	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Reader.swift -o "$(APP)/MacOS/infviewer"
 	cp viewer/Info.plist "$(APP)/"
 	plutil -insert CFBundleDocumentTypes.1 -json '{"CFBundleTypeName":"IBM BookManager","CFBundleTypeRole":"Viewer","CFBundleTypeExtensions":["boo"]}' "$(APP)/Info.plist"
 	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"
@@ -66,7 +66,7 @@ viewer-check: all
 	    build/bin/rxipfc test/pos/pos$$i.ipf build/books/pos$$i.inf "$$@"; \
 	done
 	build/crexx-read $(BOOKS)
-	$(MAKE) pdf-check
+	$(MAKE) pdf-check djvu-check
 
 build/compare: viewer/Book.swift viewer/Bitmap.swift test/RawBook.swift test/RoundTrip.swift build/libinf.a
 	mkdir -p build/bin
@@ -89,3 +89,9 @@ pdf-check: build/libinf.a
 	python3 ../crexx/pdf_fixture.py build
 	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift test/CheckPDF.swift -o build/check-pdf
 	build/check-pdf build/pages.pdf build/vector.pdf build/xref.pdf doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf
+
+.PHONY: djvu-check
+djvu-check: build/libinf.a
+	python3 ../crexx/djvu_fixture.py build
+	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/PDFPageView.swift viewer/DjVuPage.swift test/CheckDjVu.swift -o build/check-djvu
+	build/check-djvu build/single.djv build/bundle.djvu

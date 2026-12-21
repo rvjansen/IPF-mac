@@ -9,7 +9,7 @@ char *native_pdf_markdown(const char *path);
 
 int main(int argc, char **argv) {
     if (argc < 2 || argc > 3) {
-        fputs("Usage: book2md input.inf|input.boo|input.pdf [output.md|-]\n",stderr);
+        fputs("Usage: book2md input.inf|input.boo|input.pdf|input.djvu [output.md|-]\n",stderr);
         return 2;
     }
     int status;

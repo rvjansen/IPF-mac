@@ -7,6 +7,12 @@ or `make check` for the regression suite.
 `make install` installs the command-line tools under PREFIX (default /usr/local).
 `make package` produces a tar archive of the tools.
 
+## DjVu
+
+Open a `.djvu` or `.djv` file to read its JB2 foreground. Use the text
+viewfinder button for embedded OCR text. See the [DjVu notes](../README.md#read-djvu-scans)
+for supported layers and limitations.
+
 ## Keyboard navigation
 
 Use ↓, → or Page Down for the next page or topic. Use ↑, ← or Page Up
