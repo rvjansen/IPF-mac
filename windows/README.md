@@ -53,4 +53,4 @@ Keep the Release directory together, including `crxview_engine.dll`. The viewer 
 
 The viewer calls the C API in `crexx/inf.h` through .NET interop. It copies UTF-8 topics and links, then closes the native book. DjVu keeps a native handle for on-demand rasterization until the document closes. Windows renders PDF pages and the engine extracts searchable text when supported.
 
-The engine runs in the viewer process. Cancellation discards stale results and stops queued work. An active native call finishes before the next decode starts. The reader accepts up to 64 MiB for INF/HLP or 256 MiB for the other formats. Windows can still display PDF pages when text extraction is unavailable.
+The engine runs in the viewer process. Cancellation discards stale results and stops queued work. An active native call finishes before the next decode starts. The reader accepts up to 64 MiB for INF/HLP, 256 MiB for DjVu and BookManager, and 1 GiB for PDF. Windows can still display PDF pages when text extraction is unavailable.

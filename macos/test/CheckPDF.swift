@@ -3,6 +3,28 @@ import CoreImage
 import Metal
 
 @main struct CheckPDF {
+    // Move the classic cross-reference table past the old and new limits using
+    // a sparse gap. Object offsets stay unchanged and the fixture stays small.
+    static func checkLargePDF(_ source: URL, offset: UInt64, native: Bool) throws {
+        let data = try Data(contentsOf: source)
+        let xref = data.range(of: Data("xref\n".utf8))!.lowerBound
+        let trailer = data.range(of: Data("startxref\n".utf8))!.upperBound
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        try data.prefix(xref).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = try FileHandle(forWritingTo: url)
+        try file.seek(toOffset: offset)
+        try file.write(contentsOf: data[xref..<trailer])
+        try file.write(contentsOf: Data("\(offset)\n%%EOF\n".utf8))
+        try file.close()
+
+        let book = try Book(url: url)
+        let doc = GraphicsDocument.open(url, book: book)
+        precondition((book.nativePDF != nil) == native && doc?.pageCount == 2)
+        let text = try book.text(book.topics[1])
+        precondition(text.contains("Second page"))
+    }
+
     @MainActor static func main() async throws {
         precondition(PDFAppearance.automatic.interfaceScheme == nil)
         precondition(PDFAppearance.light.interfaceScheme == .light)
@@ -15,6 +37,10 @@ import Metal
         precondition(!PDFAppearance.lightPages.isDark(in: .dark))
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
+            if url.lastPathComponent == "pages.pdf" {
+                try checkLargePDF(url, offset: 256 << 20, native: false)
+                try checkLargePDF(url, offset: 1 << 30, native: true)
+            }
             let book = try Book(url: url)
             guard let doc = GraphicsDocument.open(url, book: book) else { throw Book.Failure.malformed }
             precondition(book.isPDF && doc.pageCount == book.topics.count)

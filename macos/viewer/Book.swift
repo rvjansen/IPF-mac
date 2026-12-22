@@ -45,9 +45,10 @@ final class Book {
     init(url: URL) throws {
         var status: Int32 = 0
         guard let book = inf_open(url.path, &status) else {
-            if status == INF_LIMIT { throw Failure.tooLarge }
-            guard url.pathExtension.lowercased() == "pdf" else { throw Failure.malformed }
-            // Cross-reference streams and compressed objects need a native document.
+            guard url.pathExtension.lowercased() == "pdf" else {
+                throw status == INF_LIMIT ? Failure.tooLarge : Failure.malformed
+            }
+            // PDFKit can also open PDFs beyond the portable reader's 1 GiB limit.
             guard let pdf = PDFDocument(url: url), !pdf.isLocked, pdf.pageCount > 0 else {
                 throw Failure.unsupportedPDF
             }

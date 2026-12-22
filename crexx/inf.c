@@ -567,7 +567,7 @@ inf_book *inf_open(const char *path, int *status) {
         push(&a,strdup(path));
         rc = a.error;
     } else if (b->pdf) {
-        if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
+        if (fseek(b->source,0,SEEK_END) || ftell(b->source)>1024*1024*1024) goto done;
         rc = pdf_fields(b,&a);
     } else if (b->boo) {
         b->page = 500;

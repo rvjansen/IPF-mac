@@ -31,7 +31,7 @@ end
 b = readbinary(args[1])
 n = binlength(b)
 if n < 32 then return 1
-if n > 268435456 then return 2
+if n > 1073741824 then return 2
 if bin2x(binsubstr(b,1,5)) <> '255044462D' then return 1
 tail = flatten(x2c(bin2x(binsubstr(b,max(1,n-4095)))))
 marker = lastpos('startxref',tail)

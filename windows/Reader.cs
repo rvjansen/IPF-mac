@@ -90,7 +90,8 @@ internal static class Reader
         string ext = Path.GetExtension(path).ToLowerInvariant();
         bool other = ext is ".boo" or ".pdf" or ".djv" or ".djvu";
         using var source = File.OpenRead(path);
-        if (source.Length < (other ? 16 : 155) || source.Length > (other ? 256 : 64) * 1024 * 1024)
+        int limitMiB = ext == ".pdf" ? 1024 : other ? 256 : 64;
+        if (source.Length < (other ? 16 : 155) || source.Length > limitMiB * 1024 * 1024)
             throw new InvalidDataException("Invalid or oversized document.");
         if (!other)
         {

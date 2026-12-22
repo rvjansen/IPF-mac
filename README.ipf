@@ -37,7 +37,7 @@ open -a "$PWD/macos/build/crxview.app" \
 :p.Open a single-page .djv or bundled .djvu file. Pages fit the window automatically. Use the size controls to zoom. Choose Show OCR text to read embedded text. Search switches to this view. Clear the query to return to the scan.
 :p.If decoding takes longer than 100 ms, crxview shows available OCR text until the scan is ready. Without text, symbols appear progressively. After 250 ms another worker starts preparing the next page. Both workers share decoded dictionary symbols.
 :p.The cREXX decoder handles JB2 foreground masks, FGbz colours, text and local bookmarks. It packs six pixels per printable byte. Photographic backgrounds and IW44, JPEG and MMR layers are omitted. Indirect documents are unsupported.
-:p.DjVu files are limited to 256 MiB and pages to 64 million pixels. The portable PDF parser also limits files to 256 MiB and page streams to 8 MiB before and after decompression.
+:p.DjVu files are limited to 256 MiB and pages to 64 million pixels. The portable PDF parser limits files to 1 GiB and page streams to 8 MiB before and after decompression.
 :h1 res=5.Export text and tables as Markdown
 :p.Choose Export Markdown from the Export menu or press Shift&plus.Command&plus.M. The command-line tool uses the same cREXX formatter.
 :xmp.

@@ -254,13 +254,15 @@ layer. Scans without a text layer are viewable but have no searchable body.
 
 If the portable parser cannot open a PDF, the macOS viewer also tries
 PDFKit for the entire document, including search and bookmarks. This covers
-PDFs with compressed cross-reference streams such as the cREXX Language Reference.
+files larger than 1 GiB and PDFs with compressed cross-reference streams
+such as the cREXX Language Reference. The viewer supports up to 65,535 pages
+when using PDFKit directly.
 
 The portable parser targets unencrypted PDFs with classic cross-reference tables.
 It does not support cross-reference streams, compressed object containers,
 full font mapping, OCR generation or PDF-to-IPF conversion. Text extraction
 can miss text or lose spacing, especially with custom fonts and complex
-layouts. The reader limits files to 256 MiB and individual page content
+layouts. The portable parser limits files to 1 GiB and individual page content
 streams to 8 MiB before and after decompression.
 
 Run `make engine-check` for the portable parser tests and
