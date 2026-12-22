@@ -108,6 +108,9 @@ private struct PageKeys: NSViewRepresentable {
         private func canSwipe(_ event: NSEvent) -> Bool {
             guard swipes, bounds.contains(convert(event.locationInWindow, from: nil)),
                   let root = window?.contentView else { return false }
+            // PDFKit can report a wide document while fitting the cover or
+            // changing spreads. Only zoomed PDFs need horizontal panning.
+            if let session, session.pdf != nil, session.size <= 16 { return true }
             var view = root.hitTest(root.convert(event.locationInWindow, from: nil))
             while let child = view {
                 if let scroll = child as? NSScrollView, let document = scroll.documentView,
@@ -117,27 +120,45 @@ private struct PageKeys: NSViewRepresentable {
             return true
         }
 
-        func handleGesture(_ event: NSEvent) {
+        private var horizontal = false
+        private var turned = false
+
+        // Decide once per gesture. Consume the remainder, including momentum,
+        // so PDFKit cannot advance again after our turn.
+        func handleGesture(_ event: NSEvent) -> Bool {
             if event.type == .swipe {
-                if event.deltaX != 0 && canSwipe(event) { turn?(event.deltaX > 0 ? 1 : -1, .swipe) }
-                return
+                guard event.deltaX != 0, canSwipe(event) else { return false }
+                turn?(event.deltaX > 0 ? 1 : -1, .swipe)
+                return true
             }
-            // Ignore wheel ticks and inertial scrolling. Finish at most one
-            // page turn per horizontal gesture and leave vertical reading alone.
+            if !event.momentumPhase.isEmpty { return horizontal }
             if event.phase.contains(.began) {
+                horizontal = false
+                turned = false
                 distance = canSwipe(event) ? .zero : nil
             }
-            guard var delta = distance, !event.phase.isEmpty else { return }
+            guard var delta = distance, !event.phase.isEmpty else { return false }
+            defer {
+                if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+                    distance = nil
+                }
+            }
+            if turned || event.phase.contains(.cancelled) { return horizontal }
             delta.x += event.scrollingDeltaX
             delta.y += event.scrollingDeltaY
             distance = delta
-            if event.phase.contains(.cancelled) { distance = nil }
-            if event.phase.contains(.ended) {
-                distance = nil
-                if abs(delta.x) >= 55 && abs(delta.x) > 2 * abs(delta.y) {
-                    turn?(delta.x < 0 ? 1 : -1, .swipe)
+            if !horizontal {
+                if abs(delta.y) >= 6 && abs(delta.y) >= abs(delta.x) {
+                    distance = nil
+                    return false
                 }
+                horizontal = abs(delta.x) >= 6 && abs(delta.x) > 2 * abs(delta.y)
             }
+            if horizontal && abs(delta.x) >= 40 && abs(delta.x) > 2 * abs(delta.y) {
+                turned = true
+                turn?(delta.x < 0 ? 1 : -1, .swipe)
+            }
+            return horizontal || abs(delta.x) > abs(delta.y)
         }
 
         private var token: Any?
@@ -171,8 +192,7 @@ private struct PageKeys: NSViewRepresentable {
                       (window.firstResponder as? NSTextView)?.isEditable != true,
                       let self, self.session?.selection != nil else { return event }
                 guard event.type == .keyDown else {
-                    self.handleGesture(event)
-                    return event
+                    return self.handleGesture(event) ? nil : event
                 }
                 guard let delta = PageKeys.step(event) else { return event }
                 self.turn?(delta, .key)
@@ -221,14 +241,14 @@ private struct TurningPage<Content: View>: NSViewRepresentable {
         context.coordinator.index = index
         view.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         if delta != 0 {
-            view.layer?.removeAnimation(forKey: "pageTurn")
+            view.layer?.removeAnimation(forKey: "transition")
             if turning, abs(delta) == 1, !reduceMotion, view.window != nil {
                 let animation = CATransition()
                 animation.type = .push
                 animation.subtype = delta > 0 ? .fromRight : .fromLeft
                 animation.duration = 0.22
                 animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                view.layer?.add(animation, forKey: "pageTurn")
+                view.layer?.add(animation, forKey: "transition")
             }
         }
         view.rootView = content()
