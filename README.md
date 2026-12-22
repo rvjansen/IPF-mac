@@ -11,23 +11,35 @@ run `make viewer` to rebuild the bundled `README.inf`.
 
 ## Build with CMake
 
-The [Windows ARM64 viewer](windows/README.md) calls the shared cREXX engine
-in process. Build with Visual Studio 2022 ARM64 C++ tools, WinUI, .NET 9,
-CMake 3.25 or newer, Ninja, Python 3, static zlib and an LLVM-enabled cREXX
-build. See the setup below for the paths used in these commands.
+The [Windows viewer](windows/README.md) runs on ARM64 and x64. From a fresh
+checkout on either architecture, install the prerequisites in the Windows
+guide and run this command from PowerShell in the repository root.
 
 ```powershell
-.\crexx-env.ps1 .\build\crexx-llvm
-cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DCRXVIEW_ENGINE=ON -DCRXVIEW_VIEWER=ON "-DZLIB_ROOT=$PWD/build/zlib"
-cmake --build build/native
-ctest --test-dir build/native --output-on-failure
-cmake --build build/native --target run-viewer
+.\windows\bootstrap.ps1
 ```
 
-The Windows build places the tools in `build/native/bin` and the app with
-`crxview_engine.dll` in `build/native/viewer/Release`. The `viewer` target
-builds the DLL and WinUI app. The `viewer-check` target exercises additional
-formats. Use `--target rxipfc` to build just the IPF compiler.
+It selects the host architecture, downloads a verified LLVM SDK, builds
+static zlib and cREXX, and builds and tests the viewer and command-line
+tools. On Windows 11 ARM64, run `.\windows\bootstrap.ps1 -Arch x64` to
+produce a separate x64 build. The generated x64 tools run under emulation.
+
+Each target has its own `build/<arch>/native` directory. After bootstrap,
+use the same commands on either machine for incremental builds.
+
+```powershell
+.\crexx-env.ps1
+$out = "build/$env:VSCMD_ARG_TGT_ARCH/native"
+cmake --build $out
+ctest --test-dir $out --output-on-failure
+cmake --build $out --target run-viewer
+```
+
+Use `.\crexx-env.ps1 -Arch x64` to select the x64 build on ARM64.
+The `viewer` target builds the engine DLL and WinUI app in
+`viewer/Release` under the build directory. The `viewer-check` target
+exercises additional document formats. Use `--target rxipfc` to build
+just the IPF compiler.
 
 The native `engine` target builds the C bridge, forged reader
 packages, `inf2ipf`, `book2md` and `rxipfc`. It needs zlib development files
@@ -39,23 +51,6 @@ and Linux it defaults on. To enable it explicitly, configure with
 Use `-DCRXVIEW_VIEWER=OFF` for a tools-only build. Native engine tests
 require Python 3 and can be disabled with `-DBUILD_TESTING=OFF`.
 The macOS SwiftUI app still builds with Make.
-
-### Windows ARM64 with LLVM
-
-The following configuration was tested with an ARM64 LLVM 20.1.8 MSVC SDK
-extracted to `build/llvm20`, matching cREXX sources in `../crexx-fork` and
-static zlib installed under `build/zlib`. Use the same MSVC runtime for
-cREXX, LLVM, zlib and the C bridge. This SDK uses `/MT`.
-
-```powershell
-.\crexx-env.ps1
-cmake -S ../crexx-fork -B build/crexx-llvm -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCREXX_ENABLE_JIT=ON -DENABLE_LLAMA=OFF "-DLLVM_DIR=$PWD/build/llvm20/lib/cmake/llvm"
-cmake --build build/crexx-llvm --parallel 8
-.\crexx-env.ps1 .\build\crexx-llvm
-```
-
-In Command Prompt use `crexx-env.cmd build\crexx-llvm` to select this build.
-Calling either environment script without arguments selects the original build.
 
 ## Compile a book in pure crexx
 

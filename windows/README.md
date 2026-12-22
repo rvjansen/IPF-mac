@@ -1,4 +1,4 @@
-# crxview for Windows ARM64
+# crxview for Windows ARM64 and x64
 
 This unpackaged C# / WinUI 3 viewer opens OS/2 INF and HLP, IBM BookManager 1.2 (.boo), PDF and DjVu (.djvu or .djv). Use Ctrl+O to open a book and Ctrl+F to search. Use the Text button on PDF and DjVu pages to switch between the page and its available text. A− and A+ adjust page zoom or text size.
 
@@ -8,13 +8,40 @@ Use the **Page appearance** toolbar button to select Automatic, Light or Dark fo
 
 ## Build and launch
 
-Use PowerShell with the ARM64 .NET 9 SDK, Visual Studio 2022 WinUI tools and a Windows SDK. The first GUI build needs access to NuGet.org. Follow the [native CMake setup](../README.md#build-with-cmake) for LLVM-enabled cREXX and static zlib. The script uses `CREXX_BIN` if set, otherwise it selects `build\crexx-llvm\bin`. Set `ZLIB_ROOT` to override the local `build\zlib` prefix.
+Start from a 64-bit PowerShell session at the repository root. Install Git,
+Python 3 on PATH, the .NET 9 SDK for the host, and Visual Studio 2022
+with WinUI, a Windows SDK, C++ tools for the target, and CMake 3.25 or
+newer with Ninja. The first build needs GitHub and NuGet access. Use a
+short checkout path to leave room for generated files.
 
-From the crxview checkout run
+| Machine | Target | Command |
+| --- | --- | --- |
+| Windows 11 x64 | x64 | `.\windows\bootstrap.ps1` |
+| Windows 11 ARM64 | ARM64 | `.\windows\bootstrap.ps1` |
+| Windows 11 ARM64 | x64 | `.\windows\bootstrap.ps1 -Arch x64` |
 
-```powershell
-.\windows\build.ps1 -Run
-```
+For x64 builds on ARM64, include the x86/x64 C++ tools and the x64 .NET 9
+runtime. The host SDK builds WinUI and Windows emulates the x64 cREXX tools
+and reader checks. The reverse direction requires an ARM64 machine because
+the bootstrap executes the newly built programs.
+
+The script verifies the SHA-256 of the LLVM 20.1.8 MSVC archive, fetches
+pinned zlib and cREXX sources, and uses the same static MSVC runtime for
+the native dependencies and bridge. The initial download is about 1 GB
+per architecture. Rerun the same command to reuse the build. Use `-Jobs 4`
+to reduce parallelism or `-PrepareOnly` to fetch dependencies and build zlib.
+`-CrexxSource C:\src\crexx` selects an existing cREXX checkout on first
+configuration. CMake keeps using that source tree for subsequent builds.
+
+The app is `build\<arch>\native\viewer\Release\CrxView.exe`, and the CLI
+tools are in `build\<arch>\native\bin`. To select an existing environment,
+use `.\crexx-env.ps1` in PowerShell or `crexx-env.cmd` in Command Prompt.
+For x64 on ARM64 use `.\crexx-env.ps1 -Arch x64` or `crexx-env.cmd "" x64`.
+The original explicit cREXX build-root argument is still supported.
+
+For an incremental build and launch with the standalone script, use
+`.\windows\build.ps1 -Run`. Add `-Arch x64` to target x64 explicitly.
+This entry point places the app under `windows\bin\<platform>\Release`.
 
 Open `crexx\compiler\test\reference\links.inf`. Select the link “hello” to visit “World” and use Back to return. Search for “Footer” to find the second topic. The executable also accepts a file path as its single argument.
 
@@ -22,7 +49,7 @@ Run `.\windows\build.ps1 -TestOnly` to compile the reader and run the reference 
 
 ## Runtime
 
-Keep the Release directory together, including `crxview_engine.dll`. The viewer requires the ARM64 .NET 9 runtime. No cREXX installation, external VM, LLVM SDK or loose reader bytecode is needed to run it.
+Keep the Release directory together, including `crxview_engine.dll`. The viewer requires the .NET 9 runtime for its target architecture. No cREXX installation, external VM, LLVM SDK or loose reader bytecode is needed to run it.
 
 The viewer calls the C API in `crexx/inf.h` through .NET interop. It copies UTF-8 topics and links, then closes the native book. DjVu keeps a native handle for on-demand rasterization until the document closes. Windows renders PDF pages and the engine extracts searchable text when supported.
 

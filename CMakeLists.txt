@@ -8,7 +8,8 @@ endif()
 
 set(CREXX_BIN "$ENV{CREXX_BIN}" CACHE PATH "Directory containing the matching cREXX tools and runtime")
 if(NOT CREXX_BIN)
-    find_program(crexx_rxc NAMES rxc HINTS "${PROJECT_SOURCE_DIR}/build/crexx-llvm/bin" "${PROJECT_SOURCE_DIR}/../crexx_release/bin" REQUIRED)
+    find_program(crexx_rxc NAMES rxc HINTS "${PROJECT_SOURCE_DIR}/build/$ENV{VSCMD_ARG_TGT_ARCH}/crexx-llvm/bin"
+        "${PROJECT_SOURCE_DIR}/build/crexx-llvm/bin" "${PROJECT_SOURCE_DIR}/../crexx_release/bin" REQUIRED)
     get_filename_component(bin "${crexx_rxc}" DIRECTORY)
     set(CREXX_BIN "${bin}" CACHE PATH "Directory containing the matching cREXX tools and runtime" FORCE)
 endif()
@@ -23,7 +24,7 @@ if(WIN32 AND NOT EXISTS "${CREXX_BIN}/librxstdlib_forge.a" AND NOT EXISTS "${CRE
 endif()
 option(CRXVIEW_ENGINE "Build the native C bridge and export tools with rxforge" ${engine_default})
 if(WIN32)
-    option(CRXVIEW_VIEWER "Build the Windows ARM64 WinUI viewer" ${CRXVIEW_ENGINE})
+    option(CRXVIEW_VIEWER "Build the Windows WinUI viewer" ${CRXVIEW_ENGINE})
 endif()
 
 set(tools "${PROJECT_BINARY_DIR}/bin")
@@ -66,9 +67,13 @@ if(CRXVIEW_VIEWER)
     if(NOT TARGET crxview_engine)
         message(FATAL_ERROR "The Windows viewer requires CRXVIEW_ENGINE=ON and an LLVM-enabled cREXX build.")
     endif()
+    string(TOLOWER "${CMAKE_C_COMPILER_ARCHITECTURE_ID}" viewer_arch)
+    if(NOT viewer_arch MATCHES "^(arm64|x64)$")
+        message(FATAL_ERROR "Select an ARM64 or x64 MSVC target for the viewer.")
+    endif()
     find_program(powershell NAMES pwsh powershell REQUIRED)
     set(viewer_command ${crexx_env} "${powershell}" -NoProfile -File "${PROJECT_SOURCE_DIR}/windows/build.ps1"
-        -EnginePath "$<TARGET_FILE:crxview_engine>" -Configuration "$<IF:$<CONFIG:Debug>,Debug,Release>")
+        -Arch "${viewer_arch}" -EnginePath "$<TARGET_FILE:crxview_engine>" -Configuration "$<IF:$<CONFIG:Debug>,Debug,Release>")
     set(viewer_dir "${PROJECT_BINARY_DIR}/viewer/$<IF:$<CONFIG:Debug>,Debug,Release>")
     add_custom_target(viewer ALL
         COMMAND ${viewer_command} -OutputDirectory "${viewer_dir}"
@@ -79,7 +84,7 @@ if(CRXVIEW_VIEWER)
         DEPENDS viewer USES_TERMINAL VERBATIM)
     if(BUILD_TESTING)
         add_test(NAME viewer-readers COMMAND ${viewer_command} -TestOnly)
-        add_custom_target(viewer-check COMMAND ${viewer_command} -TestOnly -DocumentTests
+        add_custom_target(viewer-check COMMAND ${viewer_command} -TestOnly -DocumentTests -Python "${Python3_EXECUTABLE}"
             DEPENDS crxview_engine USES_TERMINAL VERBATIM)
     endif()
 endif()
