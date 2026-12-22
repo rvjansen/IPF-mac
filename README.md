@@ -20,8 +20,9 @@ your machine from **Artifacts**. Extract the entire folder before launching.
 | `crxview-windows-arm64.zip` | `CrxView.exe` on Windows ARM64 |
 | `crxview-windows-x64.zip` | `CrxView.exe` on Windows x64 |
 
-Windows needs the matching .NET 9 runtime. The macOS app is ad hoc signed
-and has not been notarized. Each ZIP includes the guide (`README.inf`) and
+Windows needs the matching .NET 9 runtime. The regular macOS ZIP is ad hoc signed.
+When enabled, version tags also produce a Developer ID signed and notarized
+`crxview-macos-arm64-signed.zip`. See [release signing](.github/MACOS-SIGNING.md). Each ZIP includes the guide (`README.inf`) and
 `rxipfc`, `inf2ipf` and `book2md` in the `bin` folder.
 
 The [workflow](.github/workflows/build.yml) runs on pull requests, pushes
