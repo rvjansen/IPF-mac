@@ -91,15 +91,17 @@ final class Session: ObservableObject {
 }
 
 // PDFKit and the sidebar consume arrows before SwiftUI shortcuts see them.
+private enum TurnSource { case swipe, key, button }
+
 // Scope the monitor to the reader window and leave text editing to AppKit.
 private struct PageKeys: NSViewRepresentable {
     let session: Session
-    let turn: (Int) -> Void
+    let turn: (Int, TurnSource) -> Void
     let swipes: Bool
 
     final class Monitor: NSView {
         var session: Session?
-        var turn: ((Int) -> Void)?
+        var turn: ((Int, TurnSource) -> Void)?
         var swipes = true
         private var distance: CGPoint?
 
@@ -117,7 +119,7 @@ private struct PageKeys: NSViewRepresentable {
 
         func handleGesture(_ event: NSEvent) {
             if event.type == .swipe {
-                if event.deltaX != 0 && canSwipe(event) { turn?(event.deltaX > 0 ? 1 : -1) }
+                if event.deltaX != 0 && canSwipe(event) { turn?(event.deltaX > 0 ? 1 : -1, .swipe) }
                 return
             }
             // Ignore wheel ticks and inertial scrolling. Finish at most one
@@ -133,7 +135,7 @@ private struct PageKeys: NSViewRepresentable {
             if event.phase.contains(.ended) {
                 distance = nil
                 if abs(delta.x) >= 55 && abs(delta.x) > 2 * abs(delta.y) {
-                    turn?(delta.x < 0 ? 1 : -1)
+                    turn?(delta.x < 0 ? 1 : -1, .swipe)
                 }
             }
         }
@@ -173,7 +175,7 @@ private struct PageKeys: NSViewRepresentable {
                     return event
                 }
                 guard let delta = PageKeys.step(event) else { return event }
-                self.turn?(delta)
+                self.turn?(delta, .key)
                 return nil
             }
         }
@@ -242,7 +244,6 @@ struct Library: View {
     @AppStorage("pdfSpreads") private var pdfSpreads = false
     @AppStorage("djvuSpreads") private var djvuSpreads = false
     @AppStorage("booSpreads") private var booSpreads = false
-    @AppStorage("slidePages") private var slidePages = UserDefaults.standard.object(forKey: "pageCurl") as? Bool ?? true
     @AppStorage("pageSwipes") private var swipes = true
     @AppStorage("openDjVuOnPageTwo") private var skipCover = false
 
@@ -258,8 +259,8 @@ struct Library: View {
         session.selection.flatMap { layout.destination(from: $0, by: step) }
     }
 
-    private func turn(_ step: Int) {
-        if let target = destination(step) { session.navigate(to: target, turning: true) }
+    private func turn(_ step: Int, from source: TurnSource = .button) {
+        if let target = destination(step) { session.navigate(to: target, turning: source == .swipe) }
     }
 
     private var darkPDF: Bool { pdfAppearance.isDark(in: colorScheme) }
@@ -496,7 +497,7 @@ struct Library: View {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
                 let pages = layout.pages(at: i)
                 TurningPage(index: layout.spread(i), scheme: darkPDF ? .dark : .light,
-                            turning: slidePages && session.navigation.isTurn) {
+                            turning: session.navigation.isTurn) {
                     if session.pdf != nil {
                         // PDFKit manages both pages, including zoom and selection.
                         page(book, i)
@@ -573,7 +574,6 @@ struct Library: View {
                 }
                 Divider()
                 Toggle("Open DjVu on Page 2", isOn: $skipCover)
-                Toggle("Slide Pages", isOn: $slidePages)
                 Toggle("Swipe to Turn Pages", isOn: $swipes)
             } label: {
                 Label("Reading Settings", systemImage: "gearshape")
