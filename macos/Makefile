@@ -48,7 +48,7 @@ APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
 viewer: build/bin/rxipfc build/libinf.a ../README.ipf $(IPFC_DATA)
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources/share/ipfc"
-	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Reader.swift -o "$(APP)/MacOS/$(VIEWER)"
+	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Page.swift viewer/Reader.swift -o "$(APP)/MacOS/$(VIEWER)"
 	cp viewer/Info.plist "$(APP)/"
 	plutil -insert CFBundleDocumentTypes.1 -json '{"CFBundleTypeName":"IBM BookManager","CFBundleTypeRole":"Viewer","CFBundleTypeExtensions":["boo"]}' "$(APP)/Info.plist"
 	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"

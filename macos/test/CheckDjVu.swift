@@ -10,6 +10,26 @@ import Foundation
     }
 
     @MainActor static func main() async throws {
+        for count in 1...9 {
+            for paired in [false, true] {
+                for cover in [false, true] {
+                    let layout = PageLayout(count: count, paired: paired, separateCover: cover)
+                    var visited = [Int]()
+                    var current: Int? = 0
+                    var previous: Int?
+                    while let i = current {
+                        let pages = layout.pages(at: i)
+                        precondition(pages.first == i && pages.count <= (paired ? 2 : 1))
+                        precondition(layout.destination(from: i, by: -1) == previous)
+                        for page in pages { precondition(layout.pages(at: page) == pages) }
+                        visited.append(contentsOf: pages)
+                        previous = i
+                        current = layout.destination(from: i, by: 1)
+                    }
+                    precondition(visited == Array(0..<count))
+                }
+            }
+        }
         let portrait = CGSize(width: 2760, height: 4490)
         let viewport = CGSize(width: 700, height: 600)
         let fitted = DjVuPage.displaySize(page: portrait, in: viewport, zoom: 1)

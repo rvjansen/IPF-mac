@@ -213,3 +213,28 @@ struct Chapters {
         ancestors.indices.filter { collapsed.isDisjoint(with: ancestors[$0]) }
     }
 }
+
+// Both Apple readers use zero-based page indices, including a possible
+// standalone cover and an unpaired final page.
+struct PageLayout {
+    let count: Int
+    let paired: Bool
+    let separateCover: Bool
+
+    private var width: Int { paired ? 2 : 1 }
+    private var offset: Int { paired && separateCover ? 1 : 0 }
+
+    func spread(_ index: Int) -> Int { (index + offset) / width }
+    func start(_ spread: Int) -> Int { max(0, spread * width - offset) }
+
+    func pages(at index: Int) -> Range<Int> {
+        let number = spread(index)
+        return start(number)..<min(count, start(number + 1))
+    }
+
+    func destination(from index: Int, by step: Int) -> Int? {
+        let number = spread(index) + step
+        guard number >= 0, start(number) < count else { return nil }
+        return start(number)
+    }
+}

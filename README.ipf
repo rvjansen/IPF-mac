@@ -22,7 +22,9 @@
 make boo-check BOO_DIR="/path/to/books"
 :exmp.
 :h1 res=3.PDF and DjVu scans
-:p.Use the half-filled circle to choose Automatic, Light or Dark. Automatic follows macOS. Dark mode preserves saturated colours but can change the appearance of photographs. Choose Light for the original colours. The setting affects only the display.
+:p.Use the gear menu on Mac or iPad to choose Automatic, Light, Dark or Dark Interface, Light Pages. The last option keeps the controls dark and the document light. Automatic follows the system appearance. Dark mode preserves saturated colours but can change the appearance of photographs. Choose Light for the original colours. The setting affects only the display.
+:p.On Mac, choose Two Pages in Reading Settings for PDF, DjVu or BookManager. Swipe horizontally over the document to turn a page or a pair. On iPad, turn to landscape to read two PDF or DjVu pages or two BookManager topics side by side. Swipe to turn both pages. Tap the gear to change the layout for each format or turn off the page curl.
+:p.For slow covers, enable Open DjVu on Page 2 in the crxview gear menu. Reopen the book to start on page 2. In landscape, pages 2 and 3 appear together. Turn back to see the cover.
 :p.PDF support is experimental. The portable reader handles unencrypted files with classic cross-reference tables. It extracts text from plain and FlateDecode streams. Custom fonts and complex layouts can affect text spacing and search results.
 :p.On macOS, Core Graphics draws supported paths and scans. PDFKit provides selection, bookmarks and a fallback for annotated pages, text and more complex files. Search requires an existing text layer.
 :p.Try searching for "Displaying Text and Graphics" in the included IBM guide.

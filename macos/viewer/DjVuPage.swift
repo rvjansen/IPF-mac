@@ -99,6 +99,7 @@ private actor DjVuWorker {
     }
 }
 
+#if os(macOS)
 private struct Scan: NSViewRepresentable {
     let image: CGImage
     let dark: Bool
@@ -126,6 +127,17 @@ private struct Scan: NSViewRepresentable {
         if view.image !== image { view.image = image }
     }
 }
+
+#else
+private struct Scan: View {
+    let image: CGImage
+    let dark: Bool
+
+    var body: some View {
+        Image(decorative: image, scale: 1).resizable().nightPaper(dark)
+    }
+}
+#endif
 
 @MainActor private final class RenderedPage: ObservableObject {
     @Published var image: CGImage?

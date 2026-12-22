@@ -161,9 +161,13 @@ static int run_module(inf_book *b, const rxvm_forge_package_v1 *module, int argc
     ctx.autoload_enabled = 0;
     for (size_t i = 0; i < (module == &rxforge_pkg_boo_layout ? 3 : 2); i++) {
         const rxvm_forge_package_v1 *pkg = packages[i];
+#ifdef INF_BYTECODE
+        if (rxldmodm(&ctx, (char *)pkg->rxbin_data, pkg->rxbin_size) <= 0) goto done;
+#else
         size_t start = ctx.num_modules;
         if (rxldmodm(&ctx, (char *)pkg->rxbin_data, pkg->rxbin_size) <= 0 ||
             rxvm_register_forge_package_range(&ctx, pkg, start, ctx.num_modules)) goto done;
+#endif
     }
     const rxvm_program_generation *generation = NULL;
     if (rxvm_program_generation_seal(&ctx, &generation) != RXVM_PROGRAM_OK ||

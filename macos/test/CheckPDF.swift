@@ -4,10 +4,15 @@ import Metal
 
 @main struct CheckPDF {
     @MainActor static func main() async throws {
+        precondition(PDFAppearance.automatic.interfaceScheme == nil)
+        precondition(PDFAppearance.light.interfaceScheme == .light)
+        precondition(PDFAppearance.dark.interfaceScheme == .dark)
+        precondition(PDFAppearance.lightPages.interfaceScheme == .dark)
         precondition(PDFAppearance.automatic.isDark(in: .dark))
         precondition(!PDFAppearance.automatic.isDark(in: .light))
         precondition(!PDFAppearance.light.isDark(in: .dark))
         precondition(PDFAppearance.dark.isDark(in: .light))
+        precondition(!PDFAppearance.lightPages.isDark(in: .dark))
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
             let book = try Book(url: url)

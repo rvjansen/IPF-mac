@@ -6,6 +6,7 @@ import CoreImage
 struct PDFPageView: NSViewRepresentable {
     let document: PDFDocument
     let dark: Bool
+    let paired: Bool
     let index: Int
     let size: CGFloat
     let query: String
@@ -34,7 +35,8 @@ struct PDFPageView: NSViewRepresentable {
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
         if dark { PDFNightMode.install(on: view) }
-        view.displayMode = .singlePage
+        view.displayMode = paired ? .twoUp : .singlePage
+        view.displaysAsBook = false
         view.document = document
         view.autoScales = true
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged),
@@ -98,6 +100,16 @@ extension PDFDocument {
 
 enum PDFAppearance: String, CaseIterable {
     case automatic = "Automatic", light = "Light", dark = "Dark"
+
+    case lightPages = "Dark Interface, Light Pages"
+
+    var interfaceScheme: ColorScheme? {
+        switch self {
+        case .automatic: return nil
+        case .light: return .light
+        case .dark, .lightPages: return .dark
+        }
+    }
 
     func isDark(in scheme: ColorScheme) -> Bool {
         self == .dark || (self == .automatic && scheme == .dark)

@@ -13,6 +13,20 @@ Open a `.djvu` or `.djv` file to read its JB2 foreground. Use the text
 viewfinder button for embedded OCR text. See the [DjVu notes](../README.md#read-djvu-scans)
 for supported layers and limitations.
 
+## Reading settings
+
+Click the gear to select the page appearance, enable **Two Pages** separately
+for PDF, DjVu and BookManager, or switch off the page curl or horizontal
+swipes. Two-page mode stays active as you resize the window. BookManager
+shows independently scrollable topics. INF and HLP keep a single topic.
+
+Swipe horizontally over the reading area to turn one page or pair. Scroll
+vertically to read. A horizontally scrollable view keeps its pan gesture.
+Selecting an outline item, search result or link jumps directly to it.
+
+**Open DjVu on Page 2** applies when opening the next multi-page scan. In
+two-page mode the cover stands alone and the first pair is pages 2 and 3.
+
 ## Keyboard navigation
 
 Use ↓, → or Page Down for the next page or topic. Use ↑, ← or Page Up

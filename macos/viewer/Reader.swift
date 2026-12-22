@@ -1,5 +1,6 @@
 import SwiftUI
 import PDFKit
+import CoreImage
 import UniformTypeIdentifiers
 
 private extension View {
@@ -25,6 +26,7 @@ struct Reader: App {
 }
 
 final class Session: ObservableObject {
+    var separateCover = false
     var projectName = "Book"
     @Published var exporting = false
     @Published var history = [Int]()
@@ -41,12 +43,12 @@ final class Session: ObservableObject {
 
     var usesOutline: Bool { pdf != nil || book?.isDjVu == true }
 
-    func navigate(to i: Int) {
+    func navigate(to i: Int, turning: Bool = false) {
         guard book?.topics.indices.contains(i) == true else { return }
         selectedRow = usesOutline ? contents.firstIndex { $0.index == i } : i
         if let row = selectedRow { collapsed.subtract(chapters.ancestors[row]) }
         query = ""
-        selection = i
+        navigation = PageNavigation(index: i, isTurn: turning)
     }
 
     func toggle(_ i: Int) {
@@ -76,7 +78,11 @@ final class Session: ObservableObject {
         }
     }
     @Published var book: Book?
-    @Published var selection: Int?
+    @Published var navigation = PageNavigation()
+    var selection: Int? {
+        get { navigation.index }
+        set { navigation.selection = newValue }
+    }
     @Published var query = ""
     @Published var error: String?
     @Published var size: CGFloat = 16
@@ -88,9 +94,50 @@ final class Session: ObservableObject {
 // Scope the monitor to the reader window and leave text editing to AppKit.
 private struct PageKeys: NSViewRepresentable {
     let session: Session
+    let turn: (Int) -> Void
+    let swipes: Bool
 
     final class Monitor: NSView {
         var session: Session?
+        var turn: ((Int) -> Void)?
+        var swipes = true
+        private var distance: CGPoint?
+
+        private func canSwipe(_ event: NSEvent) -> Bool {
+            guard swipes, bounds.contains(convert(event.locationInWindow, from: nil)),
+                  let root = window?.contentView else { return false }
+            var view = root.hitTest(root.convert(event.locationInWindow, from: nil))
+            while let child = view {
+                if let scroll = child as? NSScrollView, let document = scroll.documentView,
+                   document.frame.width > scroll.contentView.bounds.width + 1 { return false }
+                view = child.superview
+            }
+            return true
+        }
+
+        func handleGesture(_ event: NSEvent) {
+            if event.type == .swipe {
+                if event.deltaX != 0 && canSwipe(event) { turn?(event.deltaX > 0 ? 1 : -1) }
+                return
+            }
+            // Ignore wheel ticks and inertial scrolling. Finish at most one
+            // page turn per horizontal gesture and leave vertical reading alone.
+            if event.phase.contains(.began) {
+                distance = canSwipe(event) ? .zero : nil
+            }
+            guard var delta = distance, !event.phase.isEmpty else { return }
+            delta.x += event.scrollingDeltaX
+            delta.y += event.scrollingDeltaY
+            distance = delta
+            if event.phase.contains(.cancelled) { distance = nil }
+            if event.phase.contains(.ended) {
+                distance = nil
+                if abs(delta.x) >= 55 && abs(delta.x) > 2 * abs(delta.y) {
+                    turn?(delta.x < 0 ? 1 : -1)
+                }
+            }
+        }
+
         private var token: Any?
         private weak var focusedBook: Book?
 
@@ -117,12 +164,16 @@ private struct PageKeys: NSViewRepresentable {
             if let token { NSEvent.removeMonitor(token) }
             token = nil
             guard let window else { return }
-            token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+            token = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .swipe, .scrollWheel]) { [weak self, weak window] event in
                 guard let window, event.window === window, window.isKeyWindow,
                       (window.firstResponder as? NSTextView)?.isEditable != true,
-                      let session = self?.session, let current = session.selection,
-                      let delta = PageKeys.step(event) else { return event }
-                session.navigate(to: current + delta)
+                      let self, self.session?.selection != nil else { return event }
+                guard event.type == .keyDown else {
+                    self.handleGesture(event)
+                    return event
+                }
+                guard let delta = PageKeys.step(event) else { return event }
+                self.turn?(delta)
                 return nil
             }
         }
@@ -140,7 +191,47 @@ private struct PageKeys: NSViewRepresentable {
     func makeNSView(context: Context) -> Monitor { Monitor() }
     func updateNSView(_ view: Monitor, context: Context) {
         view.session = session
+        view.turn = turn
+        view.swipes = swipes
         view.focusNewBook()
+    }
+}
+
+private struct TurningPage<Content: View>: NSViewRepresentable {
+    let index: Int
+    let scheme: ColorScheme
+    let turning: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    final class Coordinator { var index: Int? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSHostingView<Content> {
+        let view = NSHostingView(rootView: content())
+        view.sizingOptions = []
+        view.wantsLayer = true
+        return view
+    }
+
+    func updateNSView(_ view: NSHostingView<Content>, context: Context) {
+        let delta = index - (context.coordinator.index ?? index)
+        context.coordinator.index = index
+        view.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        if delta != 0 {
+            view.layer?.removeAnimation(forKey: "pageTurn")
+            if turning, abs(delta) == 1, !reduceMotion, view.window != nil,
+               let curl = CIFilter(name: "CIPageCurlWithShadowTransition") {
+                curl.setValue(delta > 0 ? -0.3 : Double.pi + 0.3, forKey: "inputAngle")
+                curl.setValue(max(20, view.bounds.width / 12), forKey: "inputRadius")
+                let animation = CATransition()
+                animation.filter = curl
+                animation.duration = 0.42
+                animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                view.layer?.add(animation, forKey: "pageTurn")
+            }
+        }
+        view.rootView = content()
     }
 }
 
@@ -150,7 +241,53 @@ struct Library: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("pdfAppearance") private var pdfAppearance = PDFAppearance.automatic
 
+    @AppStorage("pdfSpreads") private var pdfSpreads = false
+    @AppStorage("djvuSpreads") private var djvuSpreads = false
+    @AppStorage("booSpreads") private var booSpreads = false
+    @AppStorage("pageCurl") private var curls = true
+    @AppStorage("pageSwipes") private var swipes = true
+    @AppStorage("openDjVuOnPageTwo") private var skipCover = false
+
+    private var layout: PageLayout {
+        let book = session.book
+        let paired = (book?.isPDF == true && pdfSpreads) ||
+            (book?.isDjVu == true && djvuSpreads) ||
+            (book?.isBookManager == true && booSpreads)
+        return PageLayout(count: book?.topics.count ?? 0, paired: paired, separateCover: session.separateCover)
+    }
+
+    private func destination(_ step: Int) -> Int? {
+        session.selection.flatMap { layout.destination(from: $0, by: step) }
+    }
+
+    private func turn(_ step: Int) {
+        if let target = destination(step) { session.navigate(to: target, turning: true) }
+    }
+
     private var darkPDF: Bool { pdfAppearance.isDark(in: colorScheme) }
+
+    @ViewBuilder private func page(_ book: Book, _ i: Int) -> some View {
+        if let pdf = session.pdf {
+            PDFPageView(document: pdf, dark: darkPDF, paired: layout.paired, index: i, size: session.size, query: session.query) { target in
+                guard session.pdf === pdf, let old = session.selection, layout.spread(old) != layout.spread(target) else { return }
+                session.history.append(old)
+                session.navigate(to: target)
+            }.id(ObjectIdentifier(pdf)).id(darkPDF)
+        } else if book.isDjVu && !session.showOCR && session.query.isEmpty {
+            DjVuPage(book: book, index: i, size: session.size, dark: darkPDF)
+                .id(ObjectIdentifier(book)).id(i)
+        } else {
+            Page(book: book, index: i, size: session.size, mono: session.monospaced, query: session.query)
+                .environment(\.openURL, OpenURLAction { url in
+                    guard url.scheme == "inf-topic", let dest = Int(url.lastPathComponent),
+                          book.topics.indices.contains(dest) else { return .discarded }
+                    if i != dest { session.history.append(i) }
+                    session.navigate(to: dest)
+                    return .handled
+                })
+                .id(i)
+        }
+    }
 
     private var matches: [Int] {
         guard session.book != nil else { return [] }
@@ -181,7 +318,8 @@ struct Library: View {
     }
 
     private func present(_ newBook: Book, url: URL) throws {
-        _ = try newBook.text(newBook.topics[0])
+        let skip = skipCover && newBook.isDjVu && newBook.topics.count > 1
+        _ = try newBook.text(newBook.topics[skip ? 1 : 0])
         let pdf = newBook.isPDF ? GraphicsDocument.open(url, book: newBook) : nil
         if newBook.isPDF && pdf?.pageCount != newBook.topics.count { throw Book.Failure.unsupportedPDF }
         if newBook.isDjVu { session.size = 16 }
@@ -196,7 +334,8 @@ struct Library: View {
         session.book = newBook
         session.query = ""
         searchFocused = false
-        session.navigate(to: 0)
+        session.separateCover = skip
+        session.navigate(to: skip ? 1 : 0)
     }
 
     private func topicRow(_ topic: Book.Topic, _ i: Int) -> some View {
@@ -357,26 +496,24 @@ struct Library: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 275, max: 420)
         } detail: {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
-                if let pdf = session.pdf {
-                    PDFPageView(document: pdf, dark: darkPDF, index: i, size: session.size, query: session.query) { target in
-                        guard session.pdf === pdf, let old = session.selection, old != target else { return }
-                        session.history.append(old)
-                        session.navigate(to: target)
-                    }.id(ObjectIdentifier(pdf)).id(darkPDF)
-                } else if book.isDjVu && !session.showOCR && session.query.isEmpty {
-                    DjVuPage(book: book, index: i, size: session.size, dark: darkPDF)
-                        .id(ObjectIdentifier(book)).id(i)
-                } else {
-                    Page(book: book, index: i, size: session.size, mono: session.monospaced, query: session.query)
-                        .environment(\.openURL, OpenURLAction { url in
-                            guard url.scheme == "inf-topic", let dest = Int(url.lastPathComponent),
-                                  book.topics.indices.contains(dest) else { return .discarded }
-                            if i != dest { session.history.append(i) }
-                            session.navigate(to: dest)
-                            return .handled
-                        })
-                        .id(i)
-                }
+                let pages = layout.pages(at: i)
+                TurningPage(index: layout.spread(i), scheme: darkPDF ? .dark : .light,
+                            turning: curls && session.navigation.isTurn) {
+                    if session.pdf != nil {
+                        // PDFKit manages both pages, including zoom and selection.
+                        page(book, i)
+                    } else {
+                        HStack(spacing: 0) {
+                            ForEach(pages, id: \.self) { index in
+                                if index != pages.lowerBound { Divider() }
+                                page(book, index)
+                                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                                    .clipped()
+                            }
+                        }
+                    }
+                }.id(layout.paired).id(ObjectIdentifier(book))
+                .background(PageKeys(session: session, turn: turn, swipes: swipes))
             } else {
                 Button("Open a book…", action: open)
             }
@@ -386,7 +523,7 @@ struct Library: View {
                 ProgressView("Opening DjVu…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
         }
-        .background(PageKeys(session: session).frame(width: 0, height: 0))
+        .preferredColorScheme(pdfAppearance.interfaceScheme)
         .navigationTitle(session.book?.title ?? "crxview")
         .toolbar {
             Button {
@@ -413,29 +550,38 @@ struct Library: View {
             .disabled(session.book == nil || session.exporting)
             Button(action: open) { Label("Open Book", systemImage: "folder") }
                 .keyboardShortcut("o")
-            Button { session.navigate(to: (session.selection ?? 0) - 1) } label: {
+            Button { turn(-1) } label: {
                 Label("Previous Topic", systemImage: "chevron.left")
-            }.disabled((session.selection ?? 0) <= 0).keyboardShortcut("[")
-            Button { session.navigate(to: (session.selection ?? -1) + 1) } label: {
+            }.disabled(destination(-1) == nil).keyboardShortcut("[")
+            Button { turn(1) } label: {
                 Label("Next Topic", systemImage: "chevron.right")
-            }.disabled((session.selection ?? -1) + 1 >= (session.book?.topics.count ?? 0)).keyboardShortcut("]")
+            }.disabled(destination(1) == nil).keyboardShortcut("]")
             if session.book?.isDjVu == true {
                 Toggle(isOn: $session.showOCR) { Label("Show OCR text", systemImage: "text.viewfinder") }
                     .help("Switch between the page and its embedded text")
                     .disabled(!session.query.isEmpty)
             }
-            if session.pdf != nil || session.book?.isDjVu == true {
-                Menu {
-                    Picker("Page Appearance", selection: $pdfAppearance) {
-                        ForEach(PDFAppearance.allCases, id: \.self) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }.pickerStyle(.inline)
-                } label: {
-                    Label("Page Appearance", systemImage: "circle.lefthalf.filled")
+            Menu {
+                Picker("Page Appearance", selection: $pdfAppearance) {
+                    ForEach(PDFAppearance.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }.pickerStyle(.inline)
+                Divider()
+                Section("Two Pages") {
+                    Toggle("PDF", isOn: $pdfSpreads)
+                    Toggle("DjVu", isOn: $djvuSpreads)
+                    Toggle("BookManager Topics", isOn: $booSpreads)
                 }
-                .help("Page Appearance — \(pdfAppearance.rawValue)")
-            } else {
+                Divider()
+                Toggle("Open DjVu on Page 2", isOn: $skipCover)
+                Toggle("Page Curl", isOn: $curls)
+                Toggle("Swipe to Turn Pages", isOn: $swipes)
+            } label: {
+                Label("Reading Settings", systemImage: "gearshape")
+            }
+            .help("Reading Settings — \(pdfAppearance.rawValue)")
+            if session.pdf == nil && session.book?.isDjVu != true {
                 Toggle(isOn: $session.monospaced) { Label("Monospaced Text", systemImage: "textformat.abc") }
                     .help("Use a fixed-width font for the entire topic")
             }
@@ -455,126 +601,5 @@ struct Library: View {
             set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }
         } message: { Text(session.error ?? "") }
-    }
-}
-
-struct Page: View {
-    let book: Book
-    let index: Int
-    let size: CGFloat
-    let mono: Bool
-    let query: String
-
-    private func styled(_ block: Book.Block) -> AttributedString {
-        let text = block.text
-        var value = AttributedString(text)
-        for span in block.fonts {
-            let start = text.utf8.index(text.startIndex, offsetBy: span.range.lowerBound)
-            let end = text.utf8.index(text.startIndex, offsetBy: span.range.upperBound)
-            guard let a = AttributedString.Index(start, within: value),
-                  let b = AttributedString.Index(end, within: value) else { continue }
-            let range = a..<b
-            if span.traits & INF_UNDERLINE != 0 { value[range].underlineStyle = .single }
-            guard !block.fixed else { continue }
-            let design: Font.Design = mono ? .monospaced : .default
-            var font = Font.system(size: size, design: design)
-            if span.traits & (INF_HEADING | INF_LARGE) != 0 {
-                let scale: CGFloat = span.traits & INF_LARGE != 0 ? 1.35 : 1.15
-                font = .system(size: size * scale, weight: .semibold, design: design)
-            }
-            if span.traits & INF_MONO != 0 { font = .custom("Menlo-Regular", fixedSize: size) }
-            if span.traits & INF_BOLD != 0 { font = font.bold() }
-            if span.traits & INF_ITALIC != 0 { font = font.italic() }
-            value[range].font = font
-        }
-        for link in block.links {
-            let start = text.utf8.index(text.utf8.startIndex, offsetBy: link.range.lowerBound)
-            let end = text.utf8.index(text.utf8.startIndex, offsetBy: link.range.upperBound)
-            if let a = AttributedString.Index(start, within: value),
-               let b = AttributedString.Index(end, within: value) {
-                value[a..<b].link = URL(string: "inf-topic:///\(link.target)")
-                value[a..<b].underlineStyle = .single
-            }
-        }
-        if !query.isEmpty {
-            var cursor = text.startIndex
-            while let match = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive],
-                                         range: cursor..<text.endIndex), match.upperBound > cursor {
-                if let a = AttributedString.Index(match.lowerBound, within: value),
-                   let b = AttributedString.Index(match.upperBound, within: value) {
-                    value[a..<b].backgroundColor = Color.yellow.opacity(0.35)
-                }
-                cursor = match.upperBound
-            }
-        }
-        if block.reflow && !mono {
-            // Copy styled slices so link and search ranges survive line joining.
-            var paragraph = AttributedString()
-            for line in text.split(separator: "\n") {
-                let body = line.drop(while: { $0 == " " })
-                guard !body.isEmpty, let a = AttributedString.Index(body.startIndex, within: value),
-                      let b = AttributedString.Index(body.endIndex, within: value) else { continue }
-                if !paragraph.characters.isEmpty { paragraph.append(AttributedString(" ")) }
-                paragraph.append(AttributedString(value[a..<b]))
-            }
-            return paragraph
-        }
-        return value
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("TOPIC \(index + 1) OF \(book.topics.count)")
-                    .font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
-                Text(book.topics[index].title).font(.largeTitle.bold())
-                Divider()
-                if let blocks = try? book.blocks(book.topics[index]) {
-                    ForEach(blocks.indices, id: \.self) { i in
-                        let block = blocks[i]
-                        if let offset = block.image {
-                            EmbeddedImage(book: book, offset: offset)
-                        } else if block.fixed {
-                            ScrollView(.horizontal) {
-                                Text(styled(block))
-                                    .font(.custom("Menlo-Regular", fixedSize: size))
-                                    .kerning(0)
-                                    .fixedSize(horizontal: true, vertical: true)
-                                    .padding(.bottom, 8)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            Text(styled(block))
-                                .font(.system(size: size, design: mono ? .monospaced : .default))
-                                .lineSpacing(mono ? 0 : 5)
-                        }
-                    }
-                } else {
-                    Text("Unable to decode this topic.")
-                }
-            }
-            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            .padding(36)
-        }
-        .background(Color(nsColor: .textBackgroundColor))
-    }
-}
-
-struct EmbeddedImage: View {
-    let book: Book
-    let offset: Int
-
-    var body: some View {
-        if let bitmap = try? book.bitmap(at: offset) {
-            ScrollView(.horizontal) {
-                Image(decorative: bitmap, scale: 1)
-                    .interpolation(.none)
-                    .fixedSize()
-                    .padding(.bottom, 8)
-            }
-        } else {
-            Label("Image unavailable", systemImage: "photo")
-                .foregroundStyle(.secondary)
-        }
     }
 }
