@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Input;
 using Windows.System;
@@ -23,6 +24,9 @@ public sealed partial class MainWindow : Window
     private Book? book;
     private int current = -1;
     private bool syncing;
+    private readonly PageSwipe swipe = new();
+    private readonly Storyboard slide = new();
+    private readonly Windows.UI.ViewManagement.UISettings settings = new();
     private PdfDocument? pdf;
     private CancellationTokenSource? rendering;
     private CancellationTokenSource? indexing;
@@ -137,7 +141,7 @@ public sealed partial class MainWindow : Window
             BookTitle.Text = string.IsNullOrWhiteSpace(book.Title) ? Path.GetFileName(path) : book.Title;
             Title = BookTitle.Text + " — crxview";
             Welcome.Visibility = Visibility.Collapsed;
-            Scroll.Visibility = Visibility.Visible;
+            SwipeViewport.Visibility = Visibility.Visible;
             Search.IsEnabled = FindButton.IsEnabled = true;
             Search.Text = "";
             Populate();
@@ -196,7 +200,7 @@ public sealed partial class MainWindow : Window
 
     private void ChangeMode(object sender, RoutedEventArgs args) => Navigate(current, false);
 
-    private async Task RenderPage(Book source, Topic topic, PdfDocument? document)
+    private async Task RenderPage(Book source, Topic topic, PdfDocument? document, int direction = 0)
     {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         rendering = request;
@@ -246,6 +250,7 @@ public sealed partial class MainWindow : Window
             Reading.Visibility = Visibility.Visible;
         }
         finally { if (rendering == request) rendering = null; }
+        if (!token.IsCancellationRequested) SlidePage(direction);
     }
 
     private void ToggleSidebar(object sender, RoutedEventArgs args) =>
@@ -344,9 +349,73 @@ public sealed partial class MainWindow : Window
         if (!syncing && Contents.SelectedItem is ListViewItem { Tag: int index }) Navigate(index);
     }
 
-    private void Navigate(int index, bool remember = true)
+    private void PageViewChanged(object sender, ScrollViewerViewChangedEventArgs args)
+    {
+        // Keep horizontal pans inside a zoomed scan, even at its edges.
+        SwipeViewport.HorizontalScrollMode = Scroll.ZoomFactor > 1 || Scroll.ScrollableWidth >= 1
+            ? ScrollMode.Disabled : ScrollMode.Enabled;
+    }
+
+    private void PageWheel(object sender, PointerRoutedEventArgs args)
+    {
+        var input = args.GetCurrentPoint(Article).Properties;
+        if (!input.IsHorizontalMouseWheel || Scroll.ZoomFactor > 1 || Scroll.ScrollableWidth >= 1 ||
+            (args.KeyModifiers & (VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift)) != 0) return;
+        args.Handled = true;
+        int direction = swipe.Wheel(input.MouseWheelDelta, Environment.TickCount64);
+        if (direction != 0) Navigate(current + direction, direction: direction);
+    }
+
+    private void ResizeViewport(object sender, SizeChangedEventArgs args)
+    {
+        swipe.Reset();
+        DispatcherQueue.TryEnqueue(CenterViewport);
+    }
+
+    private void CenterViewport()
+    {
+        if (lifetime.IsCancellationRequested || SwipeViewport.ScrollableWidth <= 0) return;
+        double center = SwipeViewport.ScrollableWidth / 2;
+        if (Math.Abs(SwipeViewport.HorizontalOffset - center) < 1)
+            swipe.Finish(0, false);
+        else
+            SwipeViewport.ChangeView(center, null, null, true);
+    }
+
+    private void SwipeChanged(object sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (args.IsIntermediate || SwipeViewport.ScrollableWidth <= 0) return;
+        double distance = SwipeViewport.HorizontalOffset - SwipeViewport.ScrollableWidth / 2;
+        bool canTurn = Scroll.ZoomFactor <= 1 && Scroll.ScrollableWidth < 1 && current >= 0;
+        int direction = swipe.Finish(distance, canTurn);
+        if (Math.Abs(distance) < 1) return;
+        CenterViewport();
+        if (direction != 0) Navigate(current + direction, direction: direction);
+    }
+
+    private void SlidePage(int direction)
+    {
+        if (direction == 0 || !settings.AnimationsEnabled) return;
+        slide.Stop();
+        slide.Children.Clear();
+        var motion = new DoubleAnimation
+        {
+            From = direction * SwipeViewport.ViewportWidth,
+            To = 0,
+            Duration = new Duration(TimeSpan.FromMilliseconds(220)),
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        };
+        Storyboard.SetTarget(motion, PageTranslation);
+        Storyboard.SetTargetProperty(motion, "X");
+        slide.Children.Add(motion);
+        slide.Begin();
+    }
+
+    private void Navigate(int index, bool remember = true, int direction = 0)
     {
         if (book == null || index < 0 || index >= book.Topics.Count) return;
+        slide.Stop();
         if (remember && current >= 0 && current != index) history.Push(current);
         current = index;
         var topic = book.Topics[index];
@@ -362,7 +431,7 @@ public sealed partial class MainWindow : Window
         Larger.IsEnabled = showPage || Reading.FontSize < 32;
         Heading.Visibility = Reading.Visibility = showPage ? Visibility.Collapsed : Visibility.Visible;
         Article.Padding = new Thickness(showPage ? 12 : 36);
-        if (showPage) _ = RenderPage(book, topic, pdf);
+        if (showPage) _ = RenderPage(book, topic, pdf, direction);
         else if (topic.Parts.Count == 0 && (book.Scan != null || pdf != null))
         {
             Notice.Text = "No readable text or supported image layer for this page.";
@@ -393,6 +462,7 @@ public sealed partial class MainWindow : Window
         Back.IsEnabled = history.Count > 0;
         Prev.IsEnabled = index > 0;
         Next.IsEnabled = index + 1 < book.Topics.Count;
+        if (!showPage) SlidePage(direction);
     }
 
     private void GoBack(object sender, RoutedEventArgs args)

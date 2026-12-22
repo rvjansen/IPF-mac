@@ -1,4 +1,15 @@
 using CrxView;
+var swipe = new PageSwipe();
+if (swipe.Finish(-96, true) != 0 || swipe.Finish(0, true) != 0 ||
+    swipe.Finish(30, true) != 0 || swipe.Finish(0, true) != 0 ||
+    swipe.Finish(72, true) != 1 || swipe.Finish(96, true) != 0 ||
+    swipe.Finish(0, true) != 0 || swipe.Finish(-80, true) != -1 ||
+    swipe.Finish(0, true) != 0 || swipe.Finish(90, false) != 0)
+    throw new Exception("Unexpected page swipe direction or repeated turn");
+swipe.Finish(0, true);
+if (swipe.Wheel(60, 1000) != 0 || swipe.Wheel(60, 1040) != 1 ||
+    swipe.Wheel(120, 1100) != 0 || swipe.Wheel(-120, 1500) != -1)
+    throw new Exception("Horizontal mouse wheel should turn once per gesture");
 // The packaged viewer must be able to open documents without a cREXX installation.
 Environment.SetEnvironmentVariable("CREXX_BIN", Path.Combine(AppContext.BaseDirectory, "missing"));
 Environment.SetEnvironmentVariable("CREXX_HOME", Path.Combine(AppContext.BaseDirectory, "missing"));

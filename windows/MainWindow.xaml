@@ -104,15 +104,27 @@
             <Grid x:Name="Paper" Grid.Column="1" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
                 <Button x:Name="Welcome" Content="Open a book…" Click="OpenBook"
                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                <ScrollViewer x:Name="Scroll" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="Article" Width="{Binding ViewportWidth, ElementName=Scroll}" Padding="36" Spacing="16">
-                        <TextBlock x:Name="Notice" TextWrapping="Wrap" Visibility="Collapsed"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <Image x:Name="PageImage" Stretch="Uniform" Visibility="Collapsed"/>
-                        <TextBlock x:Name="Heading" TextWrapping="Wrap" FontSize="26" FontWeight="SemiBold"/>
-                        <RichTextBlock x:Name="Reading" FontSize="16" LineHeight="24" IsTextSelectionEnabled="True"
-                                       TextWrapping="Wrap"/>
-                    </StackPanel>
+                <ScrollViewer x:Name="SwipeViewport" Visibility="Collapsed" IsTabStop="False"
+                              HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
+                              VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                              VerticalContentAlignment="Stretch" ZoomMode="Disabled"
+                              SizeChanged="ResizeViewport" ViewChanged="SwipeChanged">
+                    <ScrollViewer x:Name="Scroll" Margin="96,0" Width="{Binding ViewportWidth, ElementName=SwipeViewport}"
+                                  HorizontalScrollBarVisibility="Disabled" IsHorizontalScrollChainingEnabled="True"
+                                  ViewChanged="PageViewChanged">
+                        <ScrollViewer.RenderTransform>
+                            <TranslateTransform x:Name="PageTranslation"/>
+                        </ScrollViewer.RenderTransform>
+                        <StackPanel x:Name="Article" PointerWheelChanged="PageWheel" Background="Transparent"
+                                    Width="{Binding ViewportWidth, ElementName=Scroll}" Padding="36" Spacing="16">
+                            <TextBlock x:Name="Notice" TextWrapping="Wrap" Visibility="Collapsed"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <Image x:Name="PageImage" Stretch="Uniform" Visibility="Collapsed"/>
+                            <TextBlock x:Name="Heading" TextWrapping="Wrap" FontSize="26" FontWeight="SemiBold"/>
+                            <RichTextBlock x:Name="Reading" FontSize="16" LineHeight="24" IsTextSelectionEnabled="True"
+                                           TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </ScrollViewer>
                 </ScrollViewer>
             </Grid>
         </Grid>

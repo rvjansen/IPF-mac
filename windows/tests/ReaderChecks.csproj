@@ -6,5 +6,5 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>../app.manifest</ApplicationManifest>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../Reader.cs;../Documents.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../PageSwipe.cs;../Reader.cs;../Documents.cs" /></ItemGroup>
 </Project>
