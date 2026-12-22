@@ -1,6 +1,6 @@
 import SwiftUI
 import PDFKit
-import CoreImage
+import QuartzCore
 import UniformTypeIdentifiers
 
 private extension View {
@@ -220,13 +220,11 @@ private struct TurningPage<Content: View>: NSViewRepresentable {
         view.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         if delta != 0 {
             view.layer?.removeAnimation(forKey: "pageTurn")
-            if turning, abs(delta) == 1, !reduceMotion, view.window != nil,
-               let curl = CIFilter(name: "CIPageCurlWithShadowTransition") {
-                curl.setValue(delta > 0 ? -0.3 : Double.pi + 0.3, forKey: "inputAngle")
-                curl.setValue(max(20, view.bounds.width / 12), forKey: "inputRadius")
+            if turning, abs(delta) == 1, !reduceMotion, view.window != nil {
                 let animation = CATransition()
-                animation.filter = curl
-                animation.duration = 0.42
+                animation.type = .push
+                animation.subtype = delta > 0 ? .fromRight : .fromLeft
+                animation.duration = 0.22
                 animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 view.layer?.add(animation, forKey: "pageTurn")
             }
@@ -244,7 +242,7 @@ struct Library: View {
     @AppStorage("pdfSpreads") private var pdfSpreads = false
     @AppStorage("djvuSpreads") private var djvuSpreads = false
     @AppStorage("booSpreads") private var booSpreads = false
-    @AppStorage("pageCurl") private var curls = true
+    @AppStorage("slidePages") private var slidePages = UserDefaults.standard.object(forKey: "pageCurl") as? Bool ?? true
     @AppStorage("pageSwipes") private var swipes = true
     @AppStorage("openDjVuOnPageTwo") private var skipCover = false
 
@@ -498,7 +496,7 @@ struct Library: View {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
                 let pages = layout.pages(at: i)
                 TurningPage(index: layout.spread(i), scheme: darkPDF ? .dark : .light,
-                            turning: curls && session.navigation.isTurn) {
+                            turning: slidePages && session.navigation.isTurn) {
                     if session.pdf != nil {
                         // PDFKit manages both pages, including zoom and selection.
                         page(book, i)
@@ -575,7 +573,7 @@ struct Library: View {
                 }
                 Divider()
                 Toggle("Open DjVu on Page 2", isOn: $skipCover)
-                Toggle("Page Curl", isOn: $curls)
+                Toggle("Slide Pages", isOn: $slidePages)
                 Toggle("Swipe to Turn Pages", isOn: $swipes)
             } label: {
                 Label("Reading Settings", systemImage: "gearshape")

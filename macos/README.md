@@ -16,8 +16,10 @@ for supported layers and limitations.
 ## Reading settings
 
 Click the gear to select the page appearance, enable **Two Pages** separately
-for PDF, DjVu and BookManager, or switch off the page curl or horizontal
-swipes. Two-page mode stays active as you resize the window. BookManager
+for PDF, DjVu and BookManager, or switch off horizontal swipes.
+**Slide Pages** moves a single page or a whole pair horizontally when you
+turn pages. Turn it off or enable Reduce Motion for instant changes.
+Two-page mode stays active as you resize the window. BookManager
 shows independently scrollable topics. INF and HLP keep a single topic.
 
 Swipe horizontally over the reading area to turn one page or pair. Scroll
