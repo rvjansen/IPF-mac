@@ -9,6 +9,27 @@ Launch the app with `open macos/build/crxview.app`. Without a document,
 crxview opens the [built-in guide](README.ipf). Edit this IPF source and
 run `make viewer` to rebuild the bundled `README.inf`.
 
+## Download a build
+
+Open **Actions → Build and package**, select a run and download the ZIP for
+your machine from **Artifacts**. Extract the entire folder before launching.
+
+| Artifact | Launch |
+| --- | --- |
+| `crxview-macos-arm64.zip` | `crxview.app` on Apple silicon |
+| `crxview-windows-arm64.zip` | `CrxView.exe` on Windows ARM64 |
+| `crxview-windows-x64.zip` | `CrxView.exe` on Windows x64 |
+
+Windows needs the matching .NET 9 runtime. The macOS app is ad hoc signed
+and has not been notarized. Each ZIP includes the guide (`README.inf`) and
+`rxipfc`, `inf2ipf` and `book2md` in the `bin` folder.
+
+The [workflow](.github/workflows/build.yml) runs on pull requests, pushes
+to `main`, tags beginning with `v` and manual runs. All three builds use the
+[same cREXX revision](crexx/revision.txt). Each job tests its build and
+compiles and exports the guide with the packaged tools before uploading.
+Version tags produce workflow artifacts without publishing a GitHub Release.
+
 ## Build with CMake
 
 The [Windows viewer](windows/README.md) runs on ARM64 and x64. From a fresh

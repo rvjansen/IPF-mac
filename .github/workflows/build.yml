@@ -1,0 +1,94 @@
+name: Build and package
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: 'C:\Program Files\dotnet'
+        with:
+          dotnet-version: 9.0.x
+      - name: Build and test the native engine, viewer and tools
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ARCH -ne '${{ matrix.arch }}') { throw "Unexpected runner architecture" }
+          .\windows\bootstrap.ps1 -Arch ${{ matrix.arch }} -Jobs 4
+      - name: Package Windows viewer and tools
+        run: python .github/scripts/package.py windows-${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/packages/crxview-windows-${{ matrix.arch }}.zip
+          archive: false
+          if-no-files-found: error
+
+  macos:
+    name: macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      CREXX_SRC: ${{ github.workspace }}/build/crexx-source
+      CREXX_BIN: ${{ github.workspace }}/build/crexx-llvm/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the pinned cREXX toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          revision=$(tr -d '\r\n' < crexx/revision.txt)
+          git init -q "$CREXX_SRC"
+          git -C "$CREXX_SRC" fetch --depth 1 https://github.com/rvjansen/CREXX.git "$revision"
+          git -C "$CREXX_SRC" checkout --detach "$revision"
+          llvm="$(brew --prefix)/opt/llvm@18/lib/cmake/llvm"
+          if [[ ! -f "$llvm/LLVMConfig.cmake" ]]; then
+            brew install llvm
+            llvm="$(brew --prefix llvm)/lib/cmake/llvm"
+          fi
+          cmake -S "$CREXX_SRC" -B build/crexx-llvm -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DBUILD_TESTING=OFF -DENABLE_LLAMA=OFF -DCREXX_ENABLE_JIT=ON -DLLVM_DIR="$llvm"
+          cmake --build build/crexx-llvm --parallel 3 --target \
+            rxc rxas rxlink rxvm rxforge rxstdlib_forge rxvml rxpashim cstream_static
+          echo "$CREXX_BIN" >> "$GITHUB_PATH"
+      - name: Build and test the SwiftUI app and native tools
+        run: |
+          make engine-check
+          make check
+          make boo-check BOO_DIR="$GITHUB_WORKSPACE/boo"
+      - name: Package macOS viewer and tools
+        run: python3 .github/scripts/package.py macos-arm64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/packages/crxview-macos-arm64.zip
+          archive: false
+          if-no-files-found: error

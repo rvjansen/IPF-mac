@@ -90,7 +90,7 @@ try {
     }
     if (!$CrexxSource) {
         $CrexxSource = "$base\crexx-source"
-        Get-PinnedSource $CrexxSource 'https://github.com/rvjansen/CREXX.git' '8e1679f1fc8afc14f18c10237050b95239c18712'
+        Get-PinnedSource $CrexxSource 'https://github.com/rvjansen/CREXX.git' (Get-Content 'crexx/revision.txt' -Raw).Trim()
     }
     Get-PinnedSource "$base\zlib-source" 'https://github.com/madler/zlib.git' '51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf'
     $common = @('-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded')
