@@ -8,7 +8,7 @@ add_subdirectory("${CREXX_SOURCE_DIR}/ports/mobile" mobile)
 target_sources(rxlean_lib PRIVATE ../crexx/inf.c ../crexx/project.c)
 target_compile_definitions(rxlean_lib PRIVATE INF_BYTECODE)
 target_include_directories(rxlean_lib PRIVATE "${CREXX_SOURCE_DIR}/interpreter/jit")
-foreach(module inf_reader inf_layout boo_reader boo_layout bitmap djvu_reader pdf_reader markdown inf2ipf)
+foreach(module inf_reader markdown_reader inf_layout boo_reader boo_layout bitmap djvu_reader pdf_reader markdown inf2ipf)
     configure_file("../crexx/${module}.crexx" "${module}.crexx" COPYONLY)
     add_custom_command(OUTPUT "${module}.rxbin"
         COMMAND "${CREXX_HOST_BUILD_DIR}/bin/rxc" ${module}

@@ -1,6 +1,6 @@
 # Included from the repository root. No Swift compiler is needed here.
 BUILD ?= macos/build
-MODULES = inf_reader boo_reader inf_layout boo_layout djvu_reader pdf_reader bitmap inf2ipf markdown
+MODULES = inf_reader markdown_reader boo_reader inf_layout boo_layout djvu_reader pdf_reader bitmap inf2ipf markdown
 PACKAGES = $(addprefix $(BUILD)/lib,$(addsuffix .a,$(MODULES)))
 $(BUILD)/libboo_layout.a: EXTRA_MODULES = "$(abspath $(CREXX_BIN))/classlib.rxbin"
 $(BUILD)/libboo_layout.a: $(CREXX_BIN)/classlib.rxbin

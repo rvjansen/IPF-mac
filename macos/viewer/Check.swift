@@ -43,6 +43,11 @@ import Foundation
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
             let book = try Book(url: url)
+            if book.isMarkdown {
+                try await checkMarkdown(book, url: url)
+                count += book.topics.count
+                continue
+            }
             if url.lastPathComponent == "Sample.inf" {
                 let loader = ThumbnailLoader(pdfURL: nil)
                 let first = await loader.image(for: book, index: 0)

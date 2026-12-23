@@ -14,6 +14,13 @@ to a page by its preview. PDFs and DjVu files without bookmarks open directly
 in Thumbnails. Search temporarily replaces either view with matching pages.
 Clear the search to return to the same sidebar view.
 
+## Markdown
+
+Open a `.md` or `.markdown` document with Command-O or **Open With** in Finder.
+Use **Contents** to jump between headings. **Continuous Markdown** in the gear
+menu switches between scrolling the whole document and reading one section
+at a time. See [Markdown support](../README.md#read-markdown-on-macos).
+
 ## DjVu
 
 Open a `.djvu` or `.djv` file to read its JB2 foreground. Use the text

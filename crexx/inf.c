@@ -26,7 +26,8 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static void init_decimal(void) { CALL_PLUGIN_INITIALIZER(CREXX_STATIC_DECIMAL_PLUGIN_ID); }
 #include "jit/rxvm_jit_auto.h"
 
-extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_boo_reader, rxforge_pkg_inf2ipf, rxforge_pkg_library;
+extern const rxvm_forge_package_v1 rxforge_pkg_inf_reader, rxforge_pkg_markdown_reader,
+    rxforge_pkg_boo_reader, rxforge_pkg_inf2ipf, rxforge_pkg_library;
 
 extern const rxvm_forge_package_v1 rxforge_pkg_inf_layout, rxforge_pkg_boo_layout,
     rxforge_pkg_classlib, rxforge_pkg_bitmap, rxforge_pkg_pdf_reader, rxforge_pkg_djvu_reader;
@@ -48,7 +49,7 @@ struct inf_book {
     struct djvu_canvas *canvas;
     djvu_dictionary *dictionary;
     djvu_lock lock;
-    char *path, *layout, *title;
+    char *path, *layout, *title, *markdown;
     int boo, pdf, djvu;
     size_t total;
     inf_page *pages;
@@ -432,7 +433,13 @@ static int parse_layout(inf_book *b) {
             if (!a) return INF_LIMIT;
             page->automatic = a;
             a[page->auto_count++] = atoi(s);
-        } else if (tag == 'B' || tag == 'M') {
+        } else if (tag == 'B' || tag == 'M' || (b->markdown && tag == 'R')) {
+            if (b->markdown) {
+                const char **styles = grow(page->markdown_styles,page->block_count,sizeof(*styles));
+                if (!styles) return INF_LIMIT;
+                page->markdown_styles = styles;
+                styles[page->block_count] = s;
+            }
             inf_block *blocks = grow(page->blocks,page->block_count,sizeof(*blocks));
             if (!blocks) return INF_LIMIT;
             page->blocks = blocks;
@@ -443,15 +450,24 @@ static int parse_layout(inf_book *b) {
                 block->image = strtoll(s,&fit,10);
                 block->image_fit = !strcmp(fit," 1");
             } else {
-                if (strlen(s)<4 || s[1]!=' ' || s[3]!=' ') return INF_INVALID;
-                block->fixed = s[0]=='1';
-                block->reflow = s[2]=='1';
-                block->text = s+4;
+                if (tag == 'R') {
+                    char *tab = strchr(s,'\t');
+                    if (!tab) return INF_INVALID;
+                    *tab = 0;
+                    block->fixed = !strncmp(s,"code",4);
+                    block->text = tab+1;
+                } else {
+                    if (strlen(s)<4 || s[1]!=' ' || s[3]!=' ') return INF_INVALID;
+                    block->fixed = s[0]=='1';
+                    block->reflow = s[2]=='1';
+                    block->text = s+4;
+                }
                 char *out = end-1;
-                while (*end == '>') {
+                while (*end == '>' || (b->markdown && *end == '+')) {
+                    char separator = *end == '+' ? ' ' : '\n';
                     char *next = strchr(++end,'\n');
                     if (!next) return INF_INVALID;
-                    *out++ = '\n';
+                    *out++ = separator;
                     memmove(out,end,next-end);
                     out += next-end;
                     end = next+1;
@@ -474,7 +490,7 @@ static int parse_layout(inf_book *b) {
         } else return INF_INVALID;
         s = end;
     }
-    if (!b->title || !b->total || (!b->boo && !b->pdf && !b->djvu && b->total != (size_t)b->records[0])) return INF_INVALID;
+    if (!b->title || !b->total || (!b->markdown && !b->boo && !b->pdf && !b->djvu && b->total != (size_t)b->records[0])) return INF_INVALID;
     for (size_t i=0; i<b->total; i++) {
         page = &b->pages[i];
         size_t len = 1;
@@ -548,6 +564,38 @@ static int pdf_fields(inf_book *b, fields *a) {
     return rc;
 }
 
+/* Keep the exact source for lossless Markdown export. Feed bounded lines
+   to the reader so Markdown content never becomes a VM command line. */
+static int markdown_fields(inf_book *b, fields *a) {
+    if (fseek(b->source,0,SEEK_END)) return INF_IO;
+    long size = ftell(b->source);
+    if (size < 0 || size > 16*1024*1024) return INF_LIMIT;
+    rewind(b->source);
+    b->markdown = malloc(size+1);
+    if (!b->markdown) return INF_LIMIT;
+    if (fread(b->markdown,1,size,b->source) != (size_t)size) return INF_IO;
+    if (memchr(b->markdown,0,size)) return INF_INVALID;
+    b->markdown[size] = 0;
+    b->page = 65001;
+    const char *name = strrchr(b->path,'/');
+    name = name ? name+1 : b->path;
+#ifdef _WIN32
+    if (strrchr(name,92)) name = strrchr(name,92)+1;
+#endif
+    push(a,strdup(strpbrk(name,"\r\n") ? "Markdown" : name));
+    const char *p = b->markdown;
+    if (!strncmp(p,"\xef\xbb\xbf",3)) p += 3;
+    while (*p && !a->error) {
+        size_t len = strcspn(p,"\r\n");
+        if (len > 1024*1024 || a->n >= 500000) return INF_LIMIT;
+        substring(a,p,len);
+        p += len;
+        if (*p == '\r') p++;
+        if (*p == '\n') p++;
+    }
+    return a->error;
+}
+
 inf_book *inf_open(const char *path, int *status) {
     inf_book *b = calloc(1,sizeof(*b));
     fields a = {0};
@@ -569,6 +617,8 @@ inf_book *inf_open(const char *path, int *status) {
         if (fseek(b->source,0,SEEK_END) || ftell(b->source)>256*1024*1024) goto done;
         push(&a,strdup(path));
         rc = a.error;
+    } else if (suffix && (!strcasecmp(suffix,".md") || !strcasecmp(suffix,".markdown"))) {
+        rc = markdown_fields(b,&a);
     } else if (b->pdf) {
         if (fseek(b->source,0,SEEK_END) || ftell(b->source)>1024*1024*1024) goto done;
         rc = pdf_fields(b,&a);
@@ -592,6 +642,7 @@ inf_book *inf_open(const char *path, int *status) {
     }
     if (!rc) rc = a.error;
     const rxvm_forge_package_v1 *renderer = &rxforge_pkg_inf_layout;
+    if (b->markdown) renderer = &rxforge_pkg_markdown_reader;
     if (b->boo) renderer = &rxforge_pkg_boo_layout;
     if (b->djvu) renderer = &rxforge_pkg_djvu_reader;
     if (b->pdf) renderer = &rxforge_pkg_pdf_reader;
@@ -631,6 +682,7 @@ void inf_close(inf_book *b) {
     for (size_t i=0; i<b->total; i++) {
         inf_page *p = &b->pages[i];
         for (size_t j=0; j<p->block_count; j++) free((void *)p->blocks[j].spans);
+        free(p->markdown_styles);
         free((void *)p->automatic);
         free((void *)p->blocks);
         free((void *)p->text);
@@ -641,6 +693,7 @@ void inf_close(inf_book *b) {
 #endif
     free(b->bookmarks);
     free(b->pages);
+    free(b->markdown);
     free(b->layout);
     free(b->path);
     free(b->topics);
@@ -657,6 +710,7 @@ const inf_bookmark *inf_bookmarks(const inf_book *b,size_t *count) {
 }
 int inf_is_djvu(const inf_book *b) { return b->djvu; }
 int inf_is_pdf(const inf_book *b) { return b->pdf; }
+int inf_is_markdown(const inf_book *b) { return b->markdown != NULL; }
 int inf_is_boo(const inf_book *b) { return b->boo; }
 size_t inf_topic_count(const inf_book *b) { return b->total; }
 int inf_code_page(const inf_book *b) { return b->page; }
@@ -701,7 +755,7 @@ char *inf_search(const inf_book *b, const char *query) {
 
 unsigned char *inf_bitmap(const inf_book *b,uint32_t offset,size_t *length) {
     *length = 0;
-    if (!b || b->boo || b->pdf || b->djvu) return NULL;
+    if (!b || b->markdown || b->boo || b->pdf || b->djvu) return NULL;
     char value[16];
     snprintf(value,sizeof value,"%u",offset);
     char *args[] = { b->path,value,NULL };
@@ -803,6 +857,7 @@ char *inf_markdown_pages(const char *const *pages, size_t count) {
 }
 
 char *inf_markdown(const inf_book *book) {
+    if (book->markdown) return strdup(book->markdown);
     fields a = {0};
     for (size_t i=0; i<book->total && !a.error; i++) {
         const inf_page *p = &book->pages[i];

@@ -149,33 +149,10 @@ private struct FittedArtwork: View {
     let offset: Int
     @State private var bitmap: CGImage?
     @State private var failed = false
-    @State private var fullSize = false
-
-    private var action: String {
-        fullSize ? "Fit image to page width" : "Show image at full size"
-    }
 
     var body: some View {
         if let bitmap {
-            let image = Image(decorative: bitmap, scale: 1)
-            if fullSize {
-                ScrollView(.horizontal) {
-                    Button { fullSize = false } label: {
-                        image.interpolation(.none).fixedSize()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(action)
-                    .help(action)
-                }
-            } else {
-                Button { fullSize = true } label: {
-                    image.resizable().interpolation(.high).scaledToFit()
-                        .frame(maxWidth: CGFloat(bitmap.width))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(action)
-                .help(action)
-            }
+            ZoomableArtwork(bitmap: bitmap)
         } else if failed {
             Label("Image unavailable", systemImage: "photo")
         } else {
@@ -188,6 +165,38 @@ private struct FittedArtwork: View {
                     bitmap = result
                     failed = result == nil
                 }
+        }
+    }
+}
+
+struct ZoomableArtwork: View {
+    let bitmap: CGImage
+    var description = ""
+    @State private var fullSize = false
+
+    private var action: String {
+        fullSize ? "Fit image to page width" : "Show image at full size"
+    }
+
+    var body: some View {
+        let image = Image(decorative: bitmap, scale: 1)
+        if fullSize {
+            ScrollView(.horizontal) {
+                Button { fullSize = false } label: {
+                    image.interpolation(.none).fixedSize()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(description.isEmpty ? action : description + ", " + action)
+                .help(action)
+            }
+        } else {
+            Button { fullSize = true } label: {
+                image.resizable().interpolation(.high).scaledToFit()
+                    .frame(maxWidth: CGFloat(bitmap.width))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(description.isEmpty ? action : description + ", " + action)
+            .help(action)
         }
     }
 }

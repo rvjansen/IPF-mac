@@ -10,7 +10,7 @@ int main(int argc,char **argv) {
     }
     int status;
     inf_book *book = inf_open(argv[1],&status);
-    if (!book || inf_is_boo(book) || inf_is_pdf(book) || inf_is_djvu(book)) {
+    if (!book || inf_is_boo(book) || inf_is_markdown(book) || inf_is_pdf(book) || inf_is_djvu(book)) {
         fputs("inf2ipf: cannot read INF or HLP book\n",stderr);
         inf_close(book);
         return 1;

@@ -29,7 +29,11 @@ final class Session: ObservableObject {
     var separateCover = false
     var projectName = "Book"
     @Published var exporting = false
-    @Published var history = [Int]()
+    enum Reference {
+        case topic(Int)
+        case markdown(URL, Int)
+    }
+    @Published var history = [Reference]()
     var excerpts = [Int: String]()
     @Published var hits = [Book.Hit]() {
         didSet { excerpts = Dictionary(uniqueKeysWithValues: hits.map { ($0.index, $0.excerpt) }) }
@@ -64,6 +68,7 @@ final class Session: ObservableObject {
         }
     }
 
+    var markdown: MarkdownDocument?
     var pdf: PDFDocument?
     var contents = [Book.Topic]()
     @Published var selectedRow: Int?
@@ -268,6 +273,7 @@ struct Library: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("pdfAppearance") private var pdfAppearance = PDFAppearance.automatic
 
+    @AppStorage("continuousMarkdown") private var continuousMarkdown = true
     @AppStorage("pdfSpreads") private var pdfSpreads = false
     @AppStorage("djvuSpreads") private var djvuSpreads = false
     @AppStorage("booSpreads") private var booSpreads = false
@@ -293,10 +299,39 @@ struct Library: View {
     private var darkPDF: Bool { pdfAppearance.isDark(in: colorScheme) }
 
     @ViewBuilder private func page(_ book: Book, _ i: Int) -> some View {
-        if let pdf = session.pdf {
+        if let document = session.markdown {
+            MarkdownPage(document: document, index: i, continuous: continuousMarkdown,
+                         size: session.size, mono: session.monospaced, query: session.query) { current in
+                guard session.book === book, session.selection == i, session.query.isEmpty, i != current else { return }
+                session.selectedRow = current
+                session.selection = current
+            }
+            .id(continuousMarkdown ? -1 : i)
+            .environment(\.openURL, OpenURLAction { link in
+                if ["https", "http", "mailto"].contains(link.scheme?.lowercased() ?? "") {
+                    return .systemAction
+                }
+                if link.scheme == nil, link.host == nil, link.path.isEmpty, let fragment = link.fragment,
+                   let target = document.target(fragment) {
+                    if i != target { session.history.append(.markdown(document.url, i)) }
+                    session.navigate(to: target)
+                    return .handled
+                }
+                if let file = document.localFile(link, userInitiated: true) {
+                    if ["md", "markdown"].contains(file.pathExtension.lowercased()) {
+                        load(file, fragment: link.fragment, history: session.history + [.markdown(document.url, i)])
+                    } else {
+                        NSWorkspace.shared.activateFileViewerSelecting([file])
+                    }
+                    return .handled
+                }
+                session.error = "Unable to open this link: " + link.absoluteString
+                return .discarded
+            })
+        } else if let pdf = session.pdf {
             PDFPageView(document: pdf, dark: darkPDF, paired: layout.paired, index: i, size: session.size, query: session.query) { target in
                 guard session.pdf === pdf, let old = session.selection, layout.spread(old) != layout.spread(target) else { return }
-                session.history.append(old)
+                session.history.append(.topic(old))
                 session.navigate(to: target)
             }.id(ObjectIdentifier(pdf)).id(darkPDF)
         } else if book.isDjVu && !session.showOCR && session.query.isEmpty {
@@ -307,7 +342,7 @@ struct Library: View {
                 .environment(\.openURL, OpenURLAction { url in
                     guard url.scheme == "inf-topic", let dest = Int(url.lastPathComponent),
                           book.topics.indices.contains(dest) else { return .discarded }
-                    if i != dest { session.history.append(i) }
+                    if i != dest { session.history.append(.topic(i)) }
                     session.navigate(to: dest)
                     return .handled
                 })
@@ -323,10 +358,26 @@ struct Library: View {
         return session.hits.map(\.index)
     }
 
-    private func load(_ url: URL) {
+    private func back() {
+        guard let last = session.history.last else { return }
+        switch last {
+        case .topic(let index):
+            session.history.removeLast()
+            session.navigate(to: index)
+        case .markdown(let url, let index):
+            if session.markdown?.url == url {
+                session.history.removeLast()
+                session.navigate(to: index)
+            } else {
+                load(url, section: index, history: Array(session.history.dropLast()))
+            }
+        }
+    }
+
+    private func load(_ url: URL, fragment: String? = nil, section: Int = 0, history: [Session.Reference] = []) {
         session.opening?.cancel()
         session.opening = nil
-        guard ["djv", "djvu"].contains(url.pathExtension.lowercased()) else {
+        guard ["djv", "djvu", "md", "markdown"].contains(url.pathExtension.lowercased()) else {
             do { try present(Book(url: url), url: url) }
             catch { session.error = error.localizedDescription }
             return
@@ -334,16 +385,24 @@ struct Library: View {
         session.opening = Task { @MainActor in
             defer { if !Task.isCancelled { session.opening = nil } }
             do {
-                let book = try await Task.detached(priority: .userInitiated) { try Book(url: url) }.value
+                let (book, markdown) = try await Task.detached(priority: .userInitiated) {
+                    let book = try Book(url: url)
+                    let markdown = book.isMarkdown ? try MarkdownDocument(book: book, url: url) : nil
+                    return (book, markdown)
+                }.value
                 guard !Task.isCancelled else { return }
-                try present(book, url: url)
+                try present(book, url: url, markdown: markdown)
+                if let markdown {
+                    session.history = history
+                    session.navigate(to: fragment.flatMap(markdown.target) ?? section)
+                }
             } catch {
                 if !Task.isCancelled { session.error = error.localizedDescription }
             }
         }
     }
 
-    private func present(_ newBook: Book, url: URL) throws {
+    private func present(_ newBook: Book, url: URL, markdown: MarkdownDocument? = nil) throws {
         let skip = skipCover && newBook.isDjVu && newBook.topics.count > 1
         _ = try newBook.text(newBook.topics[skip ? 1 : 0])
         let pdf = newBook.isPDF ? GraphicsDocument.open(url, book: newBook) : nil
@@ -351,11 +410,12 @@ struct Library: View {
         if newBook.isDjVu { session.size = 16 }
         session.showOCR = false
         session.pdf = pdf
-        session.contents = newBook.sidebarContents(pdf: pdf)
+        session.markdown = markdown
+        session.contents = markdown?.sections.map(\.topic) ?? newBook.sidebarContents(pdf: pdf)
         session.thumbnails = ThumbnailLoader(pdfURL: pdf == nil ? nil : url)
         session.showThumbnails = session.contents.isEmpty
         session.chapters = Chapters(levels: session.contents.map(\.level))
-        session.collapsed = session.chapters.branches
+        session.collapsed = markdown == nil ? session.chapters.branches : []
         session.history = []
         session.hits = []
         session.projectName = url.deletingPathExtension().lastPathComponent
@@ -441,7 +501,7 @@ struct Library: View {
     private func open() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "inf") ?? .data]
-        for ext in ["boo", "djvu", "djv"] {
+        for ext in ["boo", "djvu", "djv", "md", "markdown"] {
             panel.allowedContentTypes.append(UTType(filenameExtension: ext) ?? .data)
         }
         if panel.runModal() == .OK, let url = panel.url { load(url) }
@@ -471,7 +531,12 @@ struct Library: View {
                     session.searching = true
                     do {
                         try await Task.sleep(nanoseconds: 180_000_000)
-                        let results = try await book.search(query)
+                        let results: [Book.Hit]
+                        if let markdown = session.markdown {
+                            results = try await markdown.search(query)
+                        } else {
+                            results = try await book.search(query)
+                        }
                         try Task.checkCancellation()
                         session.hits = results
                         session.searching = false
@@ -507,7 +572,7 @@ struct Library: View {
                             } else {
                                 Section {
                                     ForEach(matches, id: \.self) { i in
-                                        topicRow(session.query.isEmpty ? session.contents[i] : book.topics[i], i).tag(i).id(i)
+                                        topicRow(session.query.isEmpty || book.isMarkdown ? session.contents[i] : book.topics[i], i).tag(i).id(i)
                                     }
                                 } header: {
                                     if !session.query.isEmpty { Text("Search results") }
@@ -536,7 +601,7 @@ struct Library: View {
                             let count = session.book?.topics.count ?? 0
                             Text(count == 1 ? "1 page" : "\(count) pages")
                         } else {
-                            Text("\(matches.count) \(session.query.isEmpty ? "visible" : "matches")")
+                            Text("\(matches.count) \(session.query.isEmpty ? "visible" : (matches.count == 1 ? "match" : "matches"))")
                         }
                     }.font(.caption).foregroundStyle(.secondary)
                     Spacer()
@@ -557,9 +622,8 @@ struct Library: View {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
                 let pages = layout.pages(at: i)
                 TurningPage(index: layout.spread(i), scheme: darkPDF ? .dark : .light,
-                            slide: session.navigation.slide) {
-                    if session.pdf != nil {
-                        // PDFKit manages both pages, including zoom and selection.
+                            slide: book.isMarkdown && continuousMarkdown ? nil : session.navigation.slide) {
+                    if session.pdf != nil || book.isMarkdown {
                         page(book, i)
                     } else {
                         HStack(spacing: 0) {
@@ -585,11 +649,11 @@ struct Library: View {
         }
         .overlay {
             if session.opening != nil {
-                ProgressView("Opening DjVu…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                ProgressView("Opening document…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
             }
         }
         .preferredColorScheme(pdfAppearance.interfaceScheme)
-        .navigationTitle(session.book?.title ?? "crxview")
+        .navigationTitle(session.markdown?.sections.first?.topic.title ?? session.book?.title ?? "crxview")
         .toolbar {
             Button {
                 session.columns = .all
@@ -597,9 +661,7 @@ struct Library: View {
             } label: {
                 Label("Search Book", systemImage: "magnifyingglass")
             }.keyboardShortcut("f")
-            Button {
-                if let previous = session.history.popLast() { session.navigate(to: previous) }
-            } label: {
+            Button(action: back) {
                 Label("Back to Reference", systemImage: "arrow.uturn.backward")
             }.disabled(session.history.isEmpty).keyboardShortcut(.leftArrow)
             Menu {
@@ -607,7 +669,7 @@ struct Library: View {
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                 Button("Export IPF…", action: exportSource)
                     .keyboardShortcut("e", modifiers: [.command, .shift])
-                    .disabled(session.book?.isBookManager != false || session.book?.isDjVu == true || session.pdf != nil)
+                    .disabled(session.book?.isBookManager != false || session.markdown != nil || session.book?.isDjVu == true || session.pdf != nil)
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
@@ -639,6 +701,9 @@ struct Library: View {
                     Toggle("BookManager Topics", isOn: $booSpreads)
                 }
                 Divider()
+                if session.markdown != nil {
+                    Toggle("Continuous Markdown", isOn: $continuousMarkdown)
+                }
                 Toggle("Open DjVu on Page 2", isOn: $skipCover)
                 Toggle("Swipe to Turn Pages", isOn: $swipes)
             } label: {

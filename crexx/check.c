@@ -23,6 +23,21 @@ static void check_progress(void *context,const unsigned char *pixels,size_t w,si
 
 int main(int argc, char **argv) {
     assert(argc == 8);
+    inf_book *document = open_book("macos/test/Markdown.md");
+    assert(inf_is_markdown(document) && inf_code_page(document)==65001 && inf_topic_count(document)==4);
+    const inf_page *section = inf_get_page(document,0);
+    assert(section->level==1 && section->block_count==5);
+    assert(!strcmp(section->markdown_styles[2],"item 0 done"));
+    assert(!strcmp(section->markdown_styles[4],"item 2 -"));
+    section = inf_get_page(document,1);
+    assert(section->level==2 && !strcmp(section->markdown_styles[0],"table"));
+    section = inf_get_page(document,2);
+    assert(section->blocks[0].fixed && !strcmp(section->markdown_styles[0],"code swift"));
+    assert(strstr(section->blocks[0].text,"# Not a heading"));
+    char *results = inf_search(document,"not a heading");
+    assert(results && !strncmp(results,"2 ",2));
+    inf_free(results);
+    inf_close(document);
     inf_book *scan = open_book(argv[5]);
     assert(inf_is_djvu(scan) && inf_topic_count(scan)==1);
     assert(!strcmp(inf_get_page(scan,0)->text,"Hello"));

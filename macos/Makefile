@@ -43,7 +43,7 @@ SWIFT = MACOSX_DEPLOYMENT_TARGET=13.0 /usr/bin/swiftc -module-cache-path build/m
 VIEWER = crxview
 IPFC_DATA = $(wildcard helper/*.nls helper/enti*.txt)
 include ../crexx/forge.mk
-PAGE_VIEWS = viewer/PageSwipe.swift viewer/Book.swift viewer/Bitmap.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Page.swift viewer/Thumbnails.swift
+PAGE_VIEWS = viewer/MarkdownPage.swift viewer/PageSwipe.swift viewer/Book.swift viewer/Bitmap.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Page.swift viewer/Thumbnails.swift
 VIEWER_FLAGS = -import-objc-header ../crexx/inf.h build/libinf.a $(RUNTIME)
 APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
@@ -60,7 +60,7 @@ viewer: build/bin/rxipfc build/libinf.a ../README.ipf viewer/Reader.bmp $(IPFC_D
 
 BOOKS = build/books/pos*.inf build/books/Sample.inf "$(APP)/Resources/README.inf"
 viewer-check: all
-	$(SWIFT) $(VIEWER_FLAGS) $(PAGE_VIEWS) test/RawBook.swift viewer/Check.swift -o build/crexx-read
+	$(SWIFT) $(VIEWER_FLAGS) $(PAGE_VIEWS) test/RawBook.swift test/CheckMarkdown.swift viewer/Check.swift -o build/crexx-read
 	mkdir -p build/books
 	build/bin/rxipfc viewer/Sample.ipf build/books/Sample.inf
 	set -e; export IPFCARTWORK=test/pos IPFCIMBED=test/pos; \
@@ -68,7 +68,7 @@ viewer-check: all
 	    set --; if test "$$i" = 5; then set -- --cp850; fi; \
 	    build/bin/rxipfc test/pos/pos$$i.ipf build/books/pos$$i.inf "$$@"; \
 	done
-	build/crexx-read $(BOOKS)
+	build/crexx-read $(BOOKS) test/Markdown.md ../README.md
 	$(MAKE) pdf-check djvu-check
 
 build/compare: viewer/Book.swift viewer/Bitmap.swift test/RawBook.swift test/RoundTrip.swift build/libinf.a

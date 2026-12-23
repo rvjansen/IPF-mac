@@ -38,6 +38,9 @@ typedef struct {
     const int *automatic;
     const char *drawing; /* PDF display list or DjVu mask descriptor, NULL for native fallback */
     int partial; /* additional DjVu image layers not rendered */
+    /* One style per Markdown block, e.g. "paragraph", "code swift",
+       "item 2 todo", "quote", "rule", "image", "reference" or "table". */
+    const char **markdown_styles;
 } inf_page;
 /* UTF-8 Markdown. Caller releases the result with free(). */
 char *inf_markdown(const inf_book *book);
@@ -62,6 +65,7 @@ typedef void (*inf_djvu_progress)(void *context, const unsigned char *pixels,
 unsigned char *inf_djvu_progressive(inf_book *, size_t index, size_t *width, size_t *height,
                                    int *bits, inf_djvu_progress, void *context);
 int inf_is_pdf(const inf_book *);
+int inf_is_markdown(const inf_book *);
 int inf_is_boo(const inf_book *);
 const inf_page *inf_get_page(const inf_book *, size_t index);
 /* Release bitmap bytes and search records ("index excerpt\n") with free. */

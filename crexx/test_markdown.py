@@ -38,6 +38,19 @@ with tempfile.TemporaryDirectory() as work:
     assert "```\n  a = b\n```" in data, data
     assert subprocess.run([export, book], capture_output=True).returncode
     assert output.read_text(encoding="utf-8") == data
+    # The reader must also open our own exports and preserve the source.
+    copy = root / "copy.md"
+    subprocess.run([export, output, copy], check=True)
+    assert copy.read_bytes() == output.read_bytes()
+    for name, raw in [("plain.markdown", b"no headings"),
+                      ("empty.md", b""),
+                      ("bom.MD", b"\xef\xbb\xbf# Title\r\n\r\n~~~\r\n# literal\r\n~~~")]:
+        document = root / name
+        document.write_bytes(raw)
+        dest = root / (name + ".copy")
+        subprocess.run([export, document, dest], check=True)
+        assert dest.read_bytes() == raw
+        assert subprocess.run([tools / "inf2ipf", document], capture_output=True).returncode
     pdf = tools.parent / "pages.pdf"
     content = subprocess.check_output([export, pdf, "-"], encoding="utf-8")
     assert "# Page 1\n\nFirst (page) café" in content and "# Page 2\n\nSecond page" in content

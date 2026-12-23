@@ -27,7 +27,7 @@ if(NOT EXISTS "${CREXX_SRC}/interpreter/rxvml/rxvm.h")
 endif()
 
 set(packages)
-foreach(name inf_reader boo_reader inf_layout boo_layout djvu_reader pdf_reader bitmap inf2ipf markdown)
+foreach(name inf_reader markdown_reader boo_reader inf_layout boo_layout djvu_reader pdf_reader bitmap inf2ipf markdown)
     set(source "${PROJECT_SOURCE_DIR}/crexx/${name}.crexx")
     set(archive "${PROJECT_BINARY_DIR}/lib${name}.a")
     set(extra)

@@ -1,0 +1,173 @@
+/* UTF-8 lines follow the fallback document name. Each heading starts a
+   topic. R records carry a block style, a tab and inline Markdown. */
+options levelb
+import rxfnsb
+arg lines = .string[]
+tab = d2c(9)
+topics = 0
+i = 2
+last = lines[0]
+do while i <= last
+  raw = lines[i]
+  line = strip(raw)
+  i = i+1
+  if line == '' then iterate
+  fence = fenceStart(line)
+  item = listmark(line)
+  indent = length(raw)-length(strip(raw,'L'))
+  next = ''
+  if i <= last then next = strip(lines[i])
+  depth = 0
+  heading = ''
+  marker = left(line,1)
+  if indent < 4 then do
+    if marker == '#' then do
+      hashes = length(line)-length(strip(line,'L','#'))
+      if hashes <= 6 & (length(line) = hashes | pos(substr(line,hashes+1,1),' '||tab) > 0) then do
+        depth = hashes
+        heading = strip(substr(line,hashes+1))
+        clean = strip(heading,'T','#')
+        if right(clean,1) == ' ' then heading = strip(clean)
+      end
+    end
+    if depth = 0 & next <> '' & marker <> '>' & item == '' & fence == '' then do
+      if verify(next,'=') = 0 then depth = 1
+      if verify(next,'-') = 0 then depth = 2
+      if depth > 0 then do
+        heading = line
+        i = i+1
+      end
+    end
+  end
+  if depth > 0 | topics = 0 then do
+    if heading == '' then heading = lines[1]
+    topics = topics+1
+    if topics > 65535 then return 2
+    if topics = 1 then say 'D'||heading
+    say 'T'||max(1,depth)||' 0 '||heading
+    if depth > 0 then iterate
+  end
+
+  select
+    when indent >= 4 & item == '' then do
+      say 'Rcode'||tab||substr(raw,5)
+      do while i <= last
+        if left(lines[i],4) <> '    ' & strip(lines[i]) <> '' then leave
+        say '>'||substr(lines[i],5)
+        i = i+1
+      end
+    end
+    when fence <> '' then do
+      info = word(translate(substr(line,length(fence)+1),' ',tab),1)
+      first = 1
+      do while i <= last
+        raw = lines[i]
+        i = i+1
+        check = strip(raw)
+        if left(check,length(fence)) == fence & verify(check,marker) = 0 then leave
+        skip = min(indent,length(raw)-length(strip(raw,'L')))
+        if first then say 'Rcode '||info||tab||substr(raw,skip+1)
+        else say '>'||substr(raw,skip+1)
+        first = 0
+      end
+      if first then say 'Rcode '||info||tab
+    end
+    when isDefinition(line) then say 'Rreference'||tab||line
+    when rule(line) then say 'Rrule'||tab
+    when pos('|',line) > 0 & divider(next) then do
+      say 'Rtable'||tab||line
+      say '>'||next
+      i = i+1
+      do while i <= last
+        if pos('|',lines[i]) = 0 then leave
+        say '>'||strip(lines[i])
+        i = i+1
+      end
+    end
+    otherwise do
+      style = 'paragraph'
+      if marker == '>' then do
+        style = 'quote'
+        line = strip(substr(line,2))
+      end
+      else if item <> '' then do
+        line = strip(substr(line,length(item)+1))
+        if length(line) >= 4 then do
+          if left(line,4) == '[ ] ' then item = 'todo'
+          else if lower(left(line,4)) == '[x] ' then item = 'done'
+          if item == 'todo' | item == 'done' then line = substr(line,5)
+        end
+        style = 'item '||indent||' '||item
+      end
+      else if left(line,2) == '![' then style = 'image'
+      say 'R'||style||tab||line
+      do while i <= last
+        raw = lines[i]
+        follow = strip(raw)
+        if follow == '' | style == 'image' then leave
+        if style == 'quote' then do
+          if left(follow,1) <> '>' then leave
+          follow = strip(substr(follow,2))
+        end
+        else do
+          if pos(left(follow,1),'#>') > 0 | left(follow,2) == '![' then leave
+          if listmark(follow) <> '' | fenceStart(follow) <> '' | rule(follow) | isDefinition(follow) then leave
+          if i < last then do
+            if pos('|',follow) > 0 & divider(strip(lines[i+1])) then leave
+          end
+        end
+        if right(lines[i-1],2) == '  ' | style == 'quote' then say '>'||follow
+        else say '+'||follow
+        i = i+1
+      end
+    end
+  end
+end
+if topics = 0 then do
+  say 'D'||lines[1]
+  say 'T1 0 '||lines[1]
+end
+return 0
+
+isDefinition: procedure = .int
+  arg line = .string
+  if left(line,1) <> '[' then return 0
+  stop = pos(']:',line)
+  if stop < 3 then return 0
+  return strip(substr(line,stop+2)) <> ''
+
+fenceStart: procedure = .string
+  arg line = .string
+  ch = left(line,1)
+  if ch <> '`' & ch <> '~' then return ''
+  n = length(line)-length(strip(line,'L',ch))
+  if n < 3 then return ''
+  return left(line,n)
+
+listmark: procedure = .string
+  arg line = .string
+  token = word(line,1)
+  if length(token) = 1 & pos(token,'-*+') > 0 then return token
+  if length(token) < 2 | length(token) > 10 then return ''
+  if pos(right(token,1),'.)') = 0 then return ''
+  if verify(left(token,length(token)-1),'0123456789') = 0 then return token
+  return ''
+
+rule: procedure = .int
+  arg line = .string
+  ch = left(line,1)
+  if pos(ch,'-*_') = 0 then return 0
+  return verify(line,ch||' ') = 0 & length(space(line,0)) >= 3
+
+divider: procedure = .int
+  arg line = .string
+  if pos('|',line) = 0 | verify(line,'-: |') <> 0 then return 0
+  line = strip(line,'B','|')||'|'
+  p = 1
+  do while p <= length(line)
+    stop = pos('|',line,p)
+    value = strip(strip(substr(line,p,stop-p)),'B',':')
+    if value == '' | verify(value,'-') <> 0 then return 0
+    p = stop+1
+  end
+  return 1

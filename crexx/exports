@@ -9,6 +9,7 @@ _inf_records
 _boo_read
 _inf_title
 _inf_get_page
+_inf_is_markdown
 _inf_is_boo
 _inf_search
 _inf_bitmap

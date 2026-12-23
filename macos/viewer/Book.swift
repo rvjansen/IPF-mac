@@ -14,6 +14,7 @@ final class Book {
     private(set) var nativePDF: PDFDocument?
     let topics: [Topic]
     let title: String
+    var isMarkdown: Bool { handle.map { inf_is_markdown($0) != 0 } ?? false }
     var isDjVu: Bool { handle.map { inf_is_djvu($0) != 0 } ?? false }
     var contents: [Topic] {
         guard let handle, isDjVu else { return topics }
@@ -95,6 +96,7 @@ final class Book {
         let links: [Link]
         let image: Int?
         let imageFit: Bool
+        let markdownStyle: String?
         var fonts = [FontSpan]()
         var reflow = false
     }
@@ -146,7 +148,7 @@ final class Book {
         for target in UnsafeBufferPointer(start: page.automatic, count: page.auto_count) {
             onAutoLink(Int(target))
         }
-        return UnsafeBufferPointer(start: page.blocks, count: page.block_count).map { part in
+        return UnsafeBufferPointer(start: page.blocks, count: page.block_count).enumerated().map { index, part in
             var links = [Link]()
             var fonts = [FontSpan]()
             for span in UnsafeBufferPointer(start: part.spans, count: part.span_count) {
@@ -160,6 +162,7 @@ final class Book {
             return Block(text: String(cString: part.text), fixed: part.fixed != 0, links: links,
                          image: part.image < 0 ? nil : Int(part.image),
                          imageFit: part.image >= 0 && part.image_fit != 0,
+                         markdownStyle: page.markdown_styles?[index].map { String(cString: $0) },
                          fonts: fonts, reflow: part.image < 0 && part.reflow != 0)
         }
     }

@@ -1,7 +1,7 @@
 # crxview
 
 The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
-and IBM BookManager books, with experimental PDF and DjVu support. Run the following
+and IBM BookManager books, Markdown, PDF and DjVu. PDF support is experimental. Run the following
 commands from the repository root.
 
 On macOS, run `make` to build the viewer and all three command-line tools.
@@ -125,6 +125,25 @@ reader tests. The aliases `make crexx-viewer` and `make crexx-check` are
 also available. The app links the reader and runtime statically and uses
 rxipfc to compile the guide. Run `make check` for compiler comparisons,
 reader tests, bitmap extraction and export round trips.
+
+## Read Markdown on macOS
+
+Open a UTF-8 `.md` or `.markdown` file with Command-O. Try this README
+or a book exported by crxview. Click a heading in **Contents** to jump to
+it. Switch off **Continuous Markdown** in Reading Settings to turn one
+section at a time. Command-F searches the displayed text across sections.
+
+The [cREXX reader](crexx/markdown_reader.crexx) groups headings, paragraphs,
+lists, quotes, code fences and tables. The macOS viewer uses Foundation
+for inline formatting and links. It supports common GitHub Flavored Markdown
+features including task lists, strikethrough, automatic links and column
+alignment. Checkboxes are read-only. Code blocks have a Copy button and
+basic highlighting when the fence names a language.
+
+Click a local image to enlarge it. The viewer loads relative images within
+the document folder and its subfolders, and leaves remote images as labels.
+Raw HTML is never executed. Complex nested blocks and GitHub-specific
+widgets may display as text. Export Markdown saves the original source.
 
 ## Export text and tables as Markdown
 
@@ -329,6 +348,8 @@ Bitmap decoding and export read from it on demand.
   Font spans retain the original code and include a bit mask of traits.
 - `inf_search` returns one UTF-8 line per hit with a decimal topic index,
   a space and an excerpt. Search folds case and common Latin accents.
+  `inf_is_markdown` identifies Markdown input. For each Markdown page,
+  `markdown_styles` gives the block types and `blocks` retains inline markup.
   For image blocks, `image_fit` indicates whether to fit the artwork to the reading width.
   `inf_bitmap` returns a complete OS/2 BMP from [bitmap.crexx](crexx/bitmap.crexx).
   Release both results with `free`.

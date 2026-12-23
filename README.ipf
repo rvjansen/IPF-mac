@@ -1,13 +1,14 @@
 :userdoc.
 :title.crxview
 :h1 res=1.Welcome to crxview
-:p.Press Command&plus.O or click the folder to open an OS/2 INF or HLP file, an IBM BookManager book, a PDF or a DjVu scan.
+:p.Press Command&plus.O or click the folder to open an OS/2 INF or HLP file, an IBM BookManager book, a Markdown document, a PDF or a DjVu scan.
 :p.Use the sidebar to select a topic. Click the plus beside a chapter to reveal its contents. Press Command&plus.F to search the whole book, including folded chapters. Press Return to open the first match.
 :p.Use the right or down arrow to advance and the left or up arrow to go back one page. Page Down and Page Up work too. Click the curved arrow to return after following a link.
 :p.:link reftype=hd res=12.See the macOS viewer:elink. Click the screenshot to see it at full size.
 :p.:hp2.Reading and exporting:ehp2.
 :p.:link reftype=hd res=2.OS/2 books and IBM BookManager:elink.
 :p.:link reftype=hd res=3.PDF and DjVu scans:elink.
+:p.:link reftype=hd res=13.Read Markdown on Mac:elink.
 :p.:link reftype=hd res=5.Export text and tables as Markdown:elink.
 :p.:link reftype=hd res=6.Recover an editable IPF project:elink.
 :p.:hp2.Building and extending crxview:ehp2.
@@ -41,6 +42,11 @@ open -a "$PWD/macos/build/crxview.app" \
 :p.If decoding takes longer than 100 ms, crxview shows available OCR text until the scan is ready. Without text, symbols appear progressively. After 250 ms another worker starts preparing the next page. Both workers share decoded dictionary symbols.
 :p.The cREXX decoder handles JB2 foreground masks, FGbz colours, text and local bookmarks. It packs six pixels per printable byte. Photographic backgrounds and IW44, JPEG and MMR layers are omitted. Indirect documents are unsupported.
 :p.DjVu files are limited to 256 MiB and pages to 64 million pixels. The portable PDF parser limits files to 1 GiB and page streams to 8 MiB before and after decompression.
+:h1 res=13.Read Markdown on Mac
+:p.Open a UTF-8 .md or .markdown file. Headings appear in Contents. Click a heading or follow a link to jump to a section. Press Command&plus.F to search the displayed text.
+:p.To turn one section at a time, open Reading Settings and switch off Continuous Markdown. Use the arrows or swipe to move between sections.
+:p.Click Copy above a code example to copy its contents. Scroll sideways to read wide tables. Task list boxes show their saved state.
+:p.Click an image to enlarge it, then click again to fit it to the page. Local images can be in the document folder or a subfolder. Remote images are not downloaded.
 :h1 res=5.Export text and tables as Markdown
 :p.Choose Export Markdown from the Export menu or press Shift&plus.Command&plus.M. The command-line tool uses the same cREXX formatter.
 :xmp.
