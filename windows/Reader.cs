@@ -8,11 +8,13 @@ internal record Topic(int Index, string Title, int Level, bool Hidden, List<Part
 {
     internal bool HasImage { get; init; }
     internal bool Partial { get; init; }
+    public override string ToString() => Title;
     public string Body => string.Concat(Parts.Select(p => p.Text));
 }
 
 internal record Book(string Title, List<Topic> Topics) : IDisposable
 {
+    internal List<Topic> Bookmarks { get; } = new();
     internal BookHandle? Scan { get; init; }
     public void Dispose() => Scan?.Dispose();
 
@@ -64,6 +66,15 @@ internal static class Native
         public int Target, Code, Traits;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Bookmark
+    {
+        public nint Title;
+        public int Level;
+        public nuint Index;
+    }
+
+    [DllImport(Library)] internal static extern nint inf_bookmarks(BookHandle book, out nuint count);
     [DllImport(Library, ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory)]
     internal static extern BookHandle inf_open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out int status);
@@ -137,6 +148,13 @@ internal static class Reader
                 });
             }
             var book = new Book(Text(Native.inf_title(handle)), topics) { Scan = scan ? handle : null };
+            var marks = Native.inf_bookmarks(handle, out nuint length);
+            for (nuint i = 0; marks != 0 && i < length; i++)
+            {
+                var mark = Element<Native.Bookmark>(marks, i);
+                if (mark.Index < (nuint)count)
+                    book.Bookmarks.Add(new((int)mark.Index, Text(mark.Title), mark.Level, false, new()));
+            }
             // Only DjVu needs the native book for later, on-demand rasterization.
             if (scan) handle = null;
             return book;

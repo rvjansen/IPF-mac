@@ -52,13 +52,22 @@
                 </Button>
                 <ToggleButton x:Name="TextMode" Visibility="Collapsed" Content="Text" Height="40"
                               Click="ChangeMode" ToolTipService.ToolTip="Show extracted text"/>
-                <Button x:Name="Appearance" AutomationProperties.Name="Page appearance">
-                    <FontIcon Glyph="&#xE793;" FontSize="19"/>
+                <Button x:Name="Appearance" AutomationProperties.Name="Reading settings">
+                    <FontIcon Glyph="&#xE713;" FontSize="19"/>
                     <Button.Flyout>
                         <MenuFlyout>
                             <RadioMenuFlyoutItem x:Name="Automatic" Text="Automatic" Click="SelectAppearance"/>
                             <RadioMenuFlyoutItem x:Name="Light" Text="Light" Click="SelectAppearance"/>
                             <RadioMenuFlyoutItem x:Name="Dark" Text="Dark" Click="SelectAppearance"/>
+                            <RadioMenuFlyoutItem x:Name="Mixed" Text="Dark interface, light pages" Click="SelectAppearance"/>
+                            <MenuFlyoutSeparator/>
+                            <ToggleMenuFlyoutItem x:Name="PdfPairs" Text="Two pages — PDF" Click="ChangeSettings"/>
+                            <ToggleMenuFlyoutItem x:Name="ScanPairs" Text="Two pages — DjVu" Click="ChangeSettings"/>
+                            <ToggleMenuFlyoutItem x:Name="BookPairs" Text="Two topics — BookManager" Click="ChangeSettings"/>
+                            <MenuFlyoutSeparator/>
+                            <ToggleMenuFlyoutItem x:Name="SkipCover" Text="Open DjVu on page 2" Click="ChangeSettings"/>
+                            <ToggleMenuFlyoutItem x:Name="Swipes" Text="Swipe to turn pages" IsChecked="True" Click="ChangeSettings"/>
+                            <ToggleMenuFlyoutItem x:Name="ForceSlide" Text="Slide even when Windows animations are off" Click="ChangeSettings"/>
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
@@ -93,6 +102,26 @@
                          Margin="12" CornerRadius="7" TextChanged="Filter" IsEnabled="False"/>
                 <TextBlock x:Name="ListTitle" Grid.Row="1" Text="Contents" FontWeight="SemiBold" Margin="18,2,12,6"
                            FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <SelectorBar Grid.Row="1" x:Name="Browse" Margin="8,0,8,8" Visibility="Collapsed"
+                             AutomationProperties.Name="Sidebar view" SelectionChanged="BrowseChanged">
+                    <SelectorBarItem x:Name="Outline" Text="Contents"/>
+                    <SelectorBarItem x:Name="ThumbnailTab" Text="Thumbnails"/>
+                </SelectorBar>
+                <ListView Grid.Row="2" x:Name="Previews" Visibility="Collapsed" SelectionChanged="ChoosePreview"
+                          AutomationProperties.Name="Page thumbnails">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="216" Margin="8" Spacing="6">
+                                <Grid Height="180" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                      Loaded="PreviewLoaded" Unloaded="PreviewUnloaded" DataContextChanged="PreviewChanged">
+                                    <TextBlock Margin="10" FontSize="10" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                    <Image Stretch="Uniform"/>
+                                </Grid>
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
                 <ListView Grid.Row="2" x:Name="Contents" SelectionChanged="SelectTopic" Margin="6,0"
                           AutomationProperties.Name="Topics"/>
                 <Border Grid.Row="3" Padding="14,9" BorderThickness="0,1,0,0"
@@ -109,22 +138,41 @@
                               VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
                               VerticalContentAlignment="Stretch" ZoomMode="Disabled"
                               SizeChanged="ResizeViewport" ViewChanged="SwipeChanged">
-                    <ScrollViewer x:Name="Scroll" Margin="96,0" Width="{Binding ViewportWidth, ElementName=SwipeViewport}"
-                                  HorizontalScrollBarVisibility="Disabled" IsHorizontalScrollChainingEnabled="True"
-                                  ViewChanged="PageViewChanged">
-                        <ScrollViewer.RenderTransform>
+                    <Grid Margin="96,0" Width="{Binding ViewportWidth, ElementName=SwipeViewport}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition x:Name="SecondColumn" Width="0"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RenderTransform>
                             <TranslateTransform x:Name="PageTranslation"/>
-                        </ScrollViewer.RenderTransform>
-                        <StackPanel x:Name="Article" PointerWheelChanged="PageWheel" Background="Transparent"
-                                    Width="{Binding ViewportWidth, ElementName=Scroll}" Padding="36" Spacing="16">
-                            <TextBlock x:Name="Notice" TextWrapping="Wrap" Visibility="Collapsed"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <Image x:Name="PageImage" Stretch="Uniform" Visibility="Collapsed"/>
-                            <TextBlock x:Name="Heading" TextWrapping="Wrap" FontSize="26" FontWeight="SemiBold"/>
-                            <RichTextBlock x:Name="Reading" FontSize="16" LineHeight="24" IsTextSelectionEnabled="True"
-                                           TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </ScrollViewer>
+                        </Grid.RenderTransform>
+                        <ScrollViewer x:Name="Scroll"
+                                      HorizontalScrollBarVisibility="Disabled" IsHorizontalScrollChainingEnabled="True"
+                                      ViewChanged="PageViewChanged">
+                            <StackPanel x:Name="Article" PointerWheelChanged="PageWheel" Background="Transparent"
+                                        Width="{Binding ViewportWidth, ElementName=Scroll}" Padding="36" Spacing="16">
+                                <TextBlock x:Name="Notice" TextWrapping="Wrap" Visibility="Collapsed"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <Image x:Name="PageImage" Stretch="Uniform" Visibility="Collapsed"/>
+                                <TextBlock x:Name="Heading" TextWrapping="Wrap" FontSize="26" FontWeight="SemiBold"/>
+                                <RichTextBlock x:Name="Reading" FontSize="16" LineHeight="24" IsTextSelectionEnabled="True"
+                                               TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer Grid.Column="1" Visibility="Collapsed" x:Name="RightScroll"
+                                      HorizontalScrollBarVisibility="Disabled" IsHorizontalScrollChainingEnabled="True"
+                                      ViewChanged="PageViewChanged">
+                            <StackPanel x:Name="RightArticle" PointerWheelChanged="PageWheel" Background="Transparent"
+                                        Width="{Binding ViewportWidth, ElementName=RightScroll}" Padding="36" Spacing="16">
+                                <TextBlock x:Name="RightNotice" TextWrapping="Wrap" Visibility="Collapsed"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <Image x:Name="RightPageImage" Stretch="Uniform" Visibility="Collapsed"/>
+                                <TextBlock x:Name="RightHeading" TextWrapping="Wrap" FontSize="26" FontWeight="SemiBold"/>
+                                <RichTextBlock x:Name="RightReading" FontSize="16" LineHeight="24" IsTextSelectionEnabled="True"
+                                               TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
                 </ScrollViewer>
             </Grid>
         </Grid>

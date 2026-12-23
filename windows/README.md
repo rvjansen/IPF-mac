@@ -1,15 +1,42 @@
 # crxview for Windows ARM64 and x64
 
-This unpackaged C# / WinUI 3 viewer opens OS/2 INF and HLP, IBM BookManager 1.2 (.boo), PDF and DjVu (.djvu or .djv). Use Ctrl+O to open a book and Ctrl+F to search. Use the Text button on PDF and DjVu pages to switch between the page and its available text. A− and A+ adjust page zoom or text size.
+Starting crxview without a file opens the bundled README.inf guide.
+A file passed on the command line takes precedence. The shared guide describes
+some macOS controls. On Windows use Ctrl+O to open a book and Ctrl+F to search.
+
+This unpackaged C# / WinUI 3 viewer opens OS/2 INF and HLP, IBM BookManager 1.2 (.boo), PDF and DjVu (.djvu or .djv). Use the Text button on PDF and DjVu pages to switch between the page and its available text. A− and A+ adjust page zoom or text size.
+
+Click or tap the left half of the reading pane to go back one page and the
+right half to go forward. In two-page mode this turns the pair. Links jump
+directly to their destinations. Zoomed pages keep their pan gestures.
 
 Swipe horizontally over the reading pane with a touchpad or use horizontal mouse
-scrolling to slide between pages. Zoomed pages keep horizontal panning. Arrow keys,
+scrolling to slide between pages. One gesture turns one page or pair. You can swipe
+again after the 300 ms slide. Arrow keys,
 Page Up, Page Down and toolbar buttons change pages immediately. Turning off
-animation effects in Windows also disables the slide.
+animation effects in Windows disables the slide by default. To enable it
+only in crxview, open the gear menu and select **Slide even when Windows
+animations are off**.
 
 Windows renders PDF pages. The portable reader indexes supported classic PDF content streams in the background. Search is limited to page titles if text extraction fails, including for cross-reference streams. DjVu supports JB2 foreground masks, palettes, rotation and existing OCR. Background photo layers are omitted. INF images remain placeholders. Export and automatic subwindows are unavailable.
 
-Use the **Page appearance** toolbar button to select Automatic, Light or Dark for the reading pane. Automatic follows Windows. The viewer remembers this preference in `%LOCALAPPDATA%\crxview\appearance.txt`. Dark mode adjusts PDF and DjVu paper and ink while retaining saturated colors.
+## Sidebar and reading settings
+
+The **Contents** tab lists topics or bookmarks. Select **Thumbnails** for page previews.
+Search temporarily replaces either view. Clear the query to return to it.
+Scans without bookmarks open in Thumbnails. PDF previews are available while
+indexing runs. The portable reader recognizes classic PDF outlines with literal
+titles and explicit page destinations. Other PDFs keep their previews.
+
+Use the gear to turn on two-page reading separately for PDF, DjVu and
+BookManager. The two panes scroll independently. Arrows, toolbar buttons
+and horizontal swipes turn the pair. INF and HLP always show one topic.
+To keep the cover separate, enable **Open DjVu on page 2** before opening
+a multi-page scan. Turn back to see the cover. You can also disable swipes.
+
+Choose Automatic, Light, Dark or Dark interface, light pages. Automatic
+follows Windows. Dark pages adjust PDF and DjVu paper and ink while
+retaining saturated colors. Preferences are saved in `%LOCALAPPDATA%\crxview`.
 
 ## Build and launch
 
