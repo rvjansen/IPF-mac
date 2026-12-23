@@ -60,7 +60,7 @@ viewer: build/bin/rxipfc build/libinf.a ../README.ipf $(IPFC_DATA)
 
 BOOKS = build/books/pos*.inf build/books/Sample.inf "$(APP)/Resources/README.inf"
 viewer-check: all
-	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/Bitmap.swift test/RawBook.swift viewer/Check.swift -o build/crexx-read
+	$(SWIFT) $(VIEWER_FLAGS) $(PAGE_VIEWS) test/RawBook.swift viewer/Check.swift -o build/crexx-read
 	mkdir -p build/books
 	build/bin/rxipfc viewer/Sample.ipf build/books/Sample.inf
 	set -e; export IPFCARTWORK=test/pos IPFCIMBED=test/pos; \

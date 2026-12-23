@@ -11,6 +11,12 @@ import Foundation
         for path in CommandLine.arguments.dropFirst() {
             let url = URL(fileURLWithPath: path)
             let book = try Book(url: url)
+            if url.lastPathComponent == "Sample.inf" {
+                let loader = ThumbnailLoader(pdfURL: nil)
+                let first = await loader.image(for: book, index: 0)
+                let again = await loader.image(for: book, index: 0)
+                precondition(first?.width == 240 && first?.height == 312 && first === again)
+            }
             let b = try Book.Bytes(data: Data(contentsOf: url))
             if ProcessInfo.processInfo.environment["INF_SNAPSHOT"] == "1" {
                 let (words, cells) = book.snapshot(b)

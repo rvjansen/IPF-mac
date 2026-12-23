@@ -495,8 +495,13 @@ struct Library: View {
                         } else if let book = session.book {
                             if session.query.isEmpty && session.showThumbnails {
                                 ForEach(book.topics.indices, id: \.self) { i in
-                                    ThumbnailRow(book: book, index: i, loader: session.thumbnails, dark: darkPDF)
-                                        .tag(i).id(i)
+                                    Button {
+                                        session.navigate(to: i)
+                                    } label: {
+                                        ThumbnailRow(book: book, index: i, loader: session.thumbnails, dark: darkPDF)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .tag(i).id(i)
                                 }
                             } else {
                                 Section {
@@ -511,10 +516,10 @@ struct Library: View {
                     }
                     .id(session.book.map(ObjectIdentifier.init))
                     .onValueChange(of: session.showThumbnails) { _ in
-                        if let row = session.sidebarSelection { proxy.scrollTo(row) }
+                        if let row = session.sidebarSelection { DispatchQueue.main.async { proxy.scrollTo(row) } }
                     }
                     .onValueChange(of: session.sidebarSelection) { index in
-                        if let index { proxy.scrollTo(index) }
+                        if let index { DispatchQueue.main.async { proxy.scrollTo(index) } }
                     }
                     .onValueChange(of: session.query) { query in
                         if query.isEmpty, let i = session.selection {
