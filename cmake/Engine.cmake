@@ -116,7 +116,7 @@ if(BUILD_TESTING)
     list(TRANSFORM inputs PREPEND "${PROJECT_BINARY_DIR}/")
     add_test(NAME engine-api COMMAND engine-test ${inputs} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(engine-api PROPERTIES FIXTURES_REQUIRED documents)
-    foreach(check export markdown)
+    foreach(check export markdown bookmanager)
         add_test(NAME engine-${check} COMMAND Python3::Interpreter "crexx/test_${check}.py" "${tools}"
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     endforeach()

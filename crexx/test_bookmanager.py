@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as work:
     command = [Path(sys.argv[1]).resolve() / "book2md", path, "-"]
     for first, heading in [(2, "sh"), (2, "SH"), (7, "sh"), (4, "SH")]:
         path.write_bytes(book(first, heading))
-        text = subprocess.check_output(command).decode("utf-8")
+        text = subprocess.check_output(command, encoding="utf-8")
         assert "Book Cover" in text and "   Title\n\n   Edition" in text, text
         assert "This is prose. Next line." in text.split("```")[2], text
         assert "   Key      Value" in text.split("```")[3], text
