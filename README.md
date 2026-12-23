@@ -20,7 +20,11 @@ your machine from **Artifacts**. Extract the entire folder before launching.
 | `crxview-windows-arm64.zip` | `CrxView.exe` on Windows ARM64 |
 | `crxview-windows-x64.zip` | `CrxView.exe` on Windows x64 |
 
-Windows needs the matching .NET 9 runtime. The regular macOS ZIP is ad hoc signed.
+The Windows ZIPs include .NET and the Windows App SDK. See the
+[portable installation instructions](windows/README.md#install-the-portable-version)
+for choosing a build and handling Windows download warnings.
+
+The regular macOS ZIP is ad hoc signed.
 When enabled, version tags also produce a Developer ID signed and notarized
 `crxview-macos-arm64-signed.zip`. See [release signing](.github/MACOS-SIGNING.md). Each ZIP includes the guide (`README.inf`) and
 `rxipfc`, `inf2ipf` and `book2md` in the `bin` folder.

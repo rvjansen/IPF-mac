@@ -14,16 +14,26 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ("rxipfc", "inf2ipf", "book2md")
 
 
-def windows_files(base, stage):
-    viewer = base / "native/viewer/Release"
+def windows_files(base, stage, viewer):
+    viewer = viewer or base / "native/viewer/Release"
     shutil.copytree(viewer, stage, ignore=shutil.ignore_patterns("*.pdb"))
-    for name in ("CrxView.exe", "CrxView.runtimeconfig.json", "CrxView.pri", "crxview_engine.dll"):
+    for name in ("CrxView.exe", "CrxView.runtimeconfig.json", "CrxView.pri", "crxview_engine.dll",
+                 "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "System.Private.CoreLib.dll", "Microsoft.UI.Xaml.dll"):
         if not (stage / name).is_file():
             raise FileNotFoundError(viewer / name)
     shutil.copy2(ROOT / "windows/README.md", stage)
     zlib = Path(os.environ.get("ZLIB_SOURCE", base / "zlib-source"))
     shutil.copy2(zlib / "LICENSE", stage / "zlib-LICENSE.txt")
     assets = json.loads((ROOT / "windows/obj/project.assets.json").read_text(encoding="utf-8-sig"))
+    config = json.loads((stage / "CrxView.runtimeconfig.json").read_text(encoding="utf-8-sig"))
+    frameworks = config["runtimeOptions"].get("includedFrameworks", [])
+    version = next((f["version"] for f in frameworks if f["name"] == "Microsoft.NETCore.App"), None)
+    if not version:
+        raise RuntimeError("The Windows ZIP requires a self-contained .NET build")
+    runtime = Path("microsoft.netcore.app.runtime.win-" + base.name, version)
+    pack = next(Path(folder, runtime) for folder in assets["packageFolders"] if Path(folder, runtime).is_dir())
+    for name in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
+        shutil.copy2(pack / name, stage / ("dotnet-" + name))
     sdk = next(lib["path"] for key, lib in assets["libraries"].items()
                if key.lower().startswith("microsoft.windowsappsdk/"))
     package = next(Path(folder, sdk) for folder in assets["packageFolders"] if Path(folder, sdk).is_dir())
@@ -40,7 +50,7 @@ def macos_files(base, stage):
     shutil.copy2(ROOT / "macos/README.md", stage)
 
 
-def package(target):
+def package(target, viewer=None):
     system, arch = target.split("-")
     windows = system == "windows"
     base = ROOT / ("build/" + arch if windows else "macos/build")
@@ -53,7 +63,7 @@ def package(target):
     with tempfile.TemporaryDirectory(dir=output) as temp:
         stage = Path(temp, name)
         if windows:
-            windows_files(base, stage)
+            windows_files(base, stage, viewer)
         else:
             macos_files(base, stage)
         (stage / "bin").mkdir()
@@ -85,4 +95,6 @@ def package(target):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=("macos-arm64", "windows-arm64", "windows-x64"))
-    package(parser.parse_args().target)
+    parser.add_argument("--viewer", type=Path, help="Override the Windows viewer build directory")
+    args = parser.parse_args()
+    package(args.target, args.viewer)

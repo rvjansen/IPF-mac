@@ -20,6 +20,22 @@ animations are off**.
 
 Windows renders PDF pages. The portable reader indexes supported classic PDF content streams in the background. Search is limited to page titles if text extraction fails, including for cross-reference streams. DjVu supports JB2 foreground masks, palettes, rotation and existing OCR. Background photo layers are omitted. INF images remain placeholders. Export and automatic subwindows are unavailable.
 
+## Install the portable version
+
+1. Download the ZIP from the project's **Actions → Build and package** artifacts.
+   Choose **crxview-windows-x64.zip** for Intel or AMD PCs and
+   **crxview-windows-arm64.zip** for Windows on Arm. Check **Settings → System →
+   About → System type** if unsure.
+2. The portable builds are unsigned. If you trust the source and have verified
+   the download, right-click the ZIP and open **Properties → General**.
+   If **Unblock** appears, select it and click **OK** before extracting.
+3. Choose **Extract All** and select a folder you can write to.
+4. Open the extracted folder and double-click **CrxView.exe**. Keep the files
+   together. You do not need to install .NET or the Windows App SDK separately.
+
+Unblocking removes the download marker. Smart App Control or your organization's
+policies can still block unsigned applications. Leave those protections enabled.
+
 ## Sidebar and reading settings
 
 The **Contents** tab lists topics or bookmarks. Select **Thumbnails** for page previews.
@@ -81,7 +97,7 @@ Run `.\windows\build.ps1 -TestOnly` to compile the reader and run the reference 
 
 ## Runtime
 
-Keep the Release directory together, including `crxview_engine.dll`. The viewer requires the .NET 9 runtime for its target architecture. No cREXX installation, external VM, LLVM SDK or loose reader bytecode is needed to run it.
+Keep the Release directory together, including `crxview_engine.dll`. The viewer includes the .NET runtime for its target architecture. Update the entire folder when a new build is available. No cREXX installation, external VM, LLVM SDK or loose reader bytecode is needed to run it.
 
 The viewer calls the C API in `crexx/inf.h` through .NET interop. It copies UTF-8 topics and links, then closes the native book. DjVu keeps a native handle for on-demand rasterization until the document closes. Windows renders PDF pages and the engine extracts searchable text when supported.
 
