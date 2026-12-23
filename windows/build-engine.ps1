@@ -11,5 +11,5 @@ if ($env:ZLIB_ROOT) {
 }
 cmake -S . -B "$base/native" @options
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-cmake --build "$base/native" --target crxview_engine
+cmake --build "$base/native" --target crxview_engine rxipfc
 exit $LASTEXITCODE

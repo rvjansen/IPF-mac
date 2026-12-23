@@ -77,7 +77,7 @@ if(CRXVIEW_VIEWER)
     set(viewer_dir "${PROJECT_BINARY_DIR}/viewer/$<IF:$<CONFIG:Debug>,Debug,Release>")
     add_custom_target(viewer ALL
         COMMAND ${viewer_command} -OutputDirectory "${viewer_dir}"
-        DEPENDS crxview_engine
+        DEPENDS crxview_engine rxipfc
         USES_TERMINAL VERBATIM)
     add_custom_target(run-viewer
         COMMAND "${viewer_dir}/CrxView.exe"

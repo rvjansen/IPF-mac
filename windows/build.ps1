@@ -57,6 +57,8 @@ try {
     $app = Get-Item (Join-Path $OutputDirectory 'CrxView.exe')
     Assert-TargetMachine $app.FullName
     Assert-TargetMachine (Join-Path $app.DirectoryName 'crxview_engine.dll')
+    $compiler = Join-Path (Split-Path $EnginePath) 'rxipfc.exe'
+    Invoke-Checked $compiler @('--utf8', "$PSScriptRoot\..\README.ipf", (Join-Path $app.DirectoryName 'README.inf'))
     if ($Run) {
         Start-Process -FilePath $app.FullName -WorkingDirectory $app.DirectoryName -WindowStyle Normal
     }
