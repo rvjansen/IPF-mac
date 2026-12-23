@@ -4,7 +4,7 @@ The [macOS viewer](macos/README.md) uses cREXX readers for OS/2 INF, HLP
 and IBM BookManager books, Markdown, PDF and DjVu. PDF support is experimental. Run the following
 commands from the repository root.
 
-On macOS, run `make` to build the viewer and all three command-line tools.
+On macOS, run `make` to build the viewer and all four command-line tools.
 Launch the app with `open macos/build/crxview.app`. Without a document,
 crxview opens the [built-in guide](README.ipf). Edit this IPF source and
 run `make viewer` to rebuild the bundled `README.inf`.
@@ -27,7 +27,7 @@ for choosing a build and handling Windows download warnings.
 The regular macOS ZIP is ad hoc signed.
 When enabled, version tags also produce a Developer ID signed and notarized
 `crxview-macos-arm64-signed.zip`. See [release signing](.github/MACOS-SIGNING.md). Each ZIP includes the guide (`README.inf`) and
-`rxipfc`, `inf2ipf` and `book2md` in the `bin` folder.
+`rxipfc`, `inf2ipf`, `md2ipf` and `book2md` in the `bin` folder.
 
 The [workflow](.github/workflows/build.yml) runs on pull requests, pushes
 to `main`, tags beginning with `v` and manual runs. All three builds use the
@@ -68,7 +68,7 @@ exercises additional document formats. Use `--target rxipfc` to build
 just the IPF compiler.
 
 The native `engine` target builds the C bridge, forged reader
-packages, `inf2ipf`, `book2md` and `rxipfc`. It needs zlib development files
+packages, `inf2ipf`, `md2ipf`, `book2md` and `rxipfc`. It needs zlib development files
 and a matching cREXX build with the LLVM backend and forged standard library.
 On Windows the engine and viewer default off when that archive is absent. On macOS
 and Linux it defaults on. To enable it explicitly, configure with
@@ -107,7 +107,7 @@ make engine BUILD=build
 make engine-check BUILD=build
 ```
 
-This produces `build/libinf.a`, `build/bin/book2md`, `build/bin/inf2ipf` and `build/bin/rxipfc`.
+This produces `build/libinf.a`, `build/bin/book2md`, `build/bin/inf2ipf`, `build/bin/md2ipf` and `build/bin/rxipfc`.
 Omit `BUILD` to use the viewer's default directory, `macos/build`.
 The engine checks exercise Unicode
 search, automatic links, footnotes, compressed artwork, export and
@@ -180,6 +180,32 @@ It skips pages without text and fails if the entire PDF has no extractable
 text. It does not perform OCR. Reading order and table boundaries depend on
 the text layer. On macOS, the viewer and CLI can also use the built-in
 PDFKit reader for PDFs the portable reader cannot open.
+
+## Convert Markdown to IPF
+
+On macOS, open a Markdown file and choose **Export → Export IPF…**
+(Shift-Command-E). Choose the parent folder for a new editable project.
+The portable command uses the same [cREXX converter](crexx/md2ipf.crexx).
+
+```sh
+make md2ipf rxipfc
+macos/build/bin/md2ipf macos/test/Markdown.md notebook
+macos/build/bin/rxipfc --utf8 notebook/book.ipf notebook/book.inf
+```
+
+With no destination argument, `md2ipf notes.md` creates `notes.recovered`
+beside the source. It never replaces an existing directory. Each project
+contains `book.ipf`, a `README.txt` with the build command and any local
+BMP artwork. Run the compiler from the project directory if using the
+command in that file.
+
+Headings become topics. The converter handles common emphasis, code,
+lists, quotes, tables and internal heading links. External links include
+the address as text. IPF highlights approximate inline formatting, and
+complex nested Markdown may remain literal. Use standalone image lines
+such as `![Diagram](images/example.bmp)` with relative paths inside the
+document folder. Other images are represented by their descriptions.
+The converter never downloads remote images.
 
 ## Recover an INF or HLP book as IPF
 

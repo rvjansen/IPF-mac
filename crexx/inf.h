@@ -71,6 +71,7 @@ const inf_page *inf_get_page(const inf_book *, size_t index);
 /* Release bitmap bytes and search records ("index excerpt\n") with free. */
 unsigned char *inf_bitmap(const inf_book *, uint32_t offset, size_t *length);
 char *inf_search(const inf_book *, const char *query);
+/* Create a new editable IPF project from INF/HLP or Markdown. */
 int inf_recover(const inf_book *, const char *folder);
 void inf_close(inf_book *book);
 /* Free caller-owned results using the same runtime that allocated them. */

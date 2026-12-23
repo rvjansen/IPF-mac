@@ -769,10 +769,47 @@ unsigned char *inf_bitmap(const inf_book *b,uint32_t offset,size_t *length) {
     return (unsigned char *)result.text;
 }
 
+#ifndef INF_BYTECODE
+extern const rxvm_forge_package_v1 rxforge_pkg_md2ipf;
+
+/* Use the same decoded sections and block styles as the Markdown viewer. */
+static char *markdown_project(const inf_book *book,void *context,int *status) {
+    fields a = {0};
+    inf_book out = {0};
+    for (size_t i=0; i<book->total && !a.error; i++) {
+        const inf_page *page = book->pages+i;
+        field(&a,"heading %d",page->level);
+        push(&a,strdup(page->title));
+        for (size_t j=0; j<page->block_count && !a.error; j++) {
+            const char *style = page->markdown_styles[j], *text = page->blocks[j].text;
+            if (!strcmp(style,"image")) {
+                unsigned id = 0;
+                a.error = project_markdown_bitmap(context,book->path,text,&id);
+                if (a.error) break;
+                field(&a,"image %u",id);
+            } else push(&a,strdup(style));
+            push(&a,strdup(text));
+        }
+    }
+    *status = a.error ? a.error : run_module(&out,&rxforge_pkg_md2ipf,a.n,a.v);
+    clear_fields(&a);
+    if (*status) { free(out.text); return NULL; }
+    return out.text;
+}
+#endif
+
 /* Supply only decoded fields to inf2ipf. Resource and index tables are
    optional when reading, so ask the reader for them at export time. */
 char *inf_project_data(const inf_book *b,image_writer write_image,void *context,int *status) {
     fields a = {0};
+    if (b->markdown) {
+#ifndef INF_BYTECODE
+        return markdown_project(b,context,status);
+#else
+        *status = INF_INVALID;
+        return NULL;
+#endif
+    }
     inf_book meta = {0};
     char *args[] = {b->path,"index",NULL};
     char *data = NULL;

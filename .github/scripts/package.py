@@ -1,4 +1,4 @@
-"""Stage a tested viewer, its runtime files and the three CLI tools in one ZIP."""
+"""Stage a tested viewer, its runtime files and the CLI tools in one ZIP."""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOLS = ("rxipfc", "inf2ipf", "book2md")
+TOOLS = ("rxipfc", "inf2ipf", "md2ipf", "book2md")
 
 
 def windows_files(base, stage, viewer):

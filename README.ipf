@@ -47,6 +47,13 @@ open -a "$PWD/macos/build/crxview.app" \
 :p.To turn one section at a time, open Reading Settings and switch off Continuous Markdown. Use the arrows or swipe to move between sections.
 :p.Click Copy above a code example to copy its contents. Scroll sideways to read wide tables. Task list boxes show their saved state.
 :p.Click an image to enlarge it, then click again to fit it to the page. Local images can be in the document folder or a subfolder. Remote images are not downloaded.
+:p.Choose Export IPF or press Shift&plus.Command&plus.E to create an editable IPF project from Markdown. The command-line equivalent is
+:xmp.
+md2ipf notes.md notes.recovered
+cd notes.recovered
+rxipfc --utf8 book.ipf book.inf
+:exmp.
+:p.Use a new directory. Standalone local BMP images are copied into the project. Other images use their descriptions.
 :h1 res=5.Export text and tables as Markdown
 :p.Choose Export Markdown from the Export menu or press Shift&plus.Command&plus.M. The command-line tool uses the same cREXX formatter.
 :xmp.
@@ -91,7 +98,7 @@ export WIPFC="$PWD/macos/build/crxview.app/Contents/Resources/share/ipfc"
 make
 open macos/build/crxview.app
 :exmp.
-:p.The build creates the app, its ZIP archive and three command-line tools. It compiles README.ipf into the guide you are reading. Use make viewer to rebuild the app.
+:p.The build creates the app, its ZIP archive and four command-line tools. It compiles README.ipf into the guide you are reading. Use make viewer to rebuild the app.
 :xmp.
 make viewer-check
 make -C macos pdf-check
@@ -106,7 +113,7 @@ make check
 make engine BUILD=build
 make engine-check BUILD=build
 :exmp.
-:p.This builds libinf.a and the rxipfc, inf2ipf and book2md tools. Engine checks cover search, links, artwork and export. Linux and Windows builds still need validation. Windows rules assume a GNU-compatible toolchain with a POSIX shell.
+:p.This builds libinf.a and the rxipfc, inf2ipf, md2ipf and book2md tools. Engine checks cover search, links, artwork and export. Linux and Windows builds still need validation. Windows rules assume a GNU-compatible toolchain with a POSIX shell.
 :h1 res=10.Native reader API
 :p.Use crexx/inf.h with the static engine and runtime flags in crexx/forge.mk. On macOS, make crexx-library builds libinf.dylib. To try the Swift example, build the viewer first.
 :xmp.

@@ -712,7 +712,7 @@ struct Library: View {
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                 Button("Export IPF…", action: exportSource)
                     .keyboardShortcut("e", modifiers: [.command, .shift])
-                    .disabled(session.book?.isBookManager != false || session.markdown != nil || session.book?.isDjVu == true || session.pdf != nil)
+                    .disabled(session.book?.isBookManager != false || session.book?.isDjVu == true || session.pdf != nil)
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }

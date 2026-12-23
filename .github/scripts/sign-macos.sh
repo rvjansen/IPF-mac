@@ -32,7 +32,7 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password
 identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/{print $2}')
 [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]] || { echo "Expected one Developer ID Application identity" >&2; exit 1; }
 
-for binary in "$stage/bin/"{rxipfc,inf2ipf,book2md} "$app"; do
+for binary in "$stage/bin/"{rxipfc,inf2ipf,md2ipf,book2md} "$app"; do
     codesign --force --keychain "$keychain" --sign "$identity" --timestamp --options runtime "$binary"
     codesign --verify --strict --verbose=2 "$binary"
 done
@@ -49,7 +49,7 @@ spctl --assess --type execute --verbose "$app"
 ditto -c -k --keepParent "$stage" "build/packages/$name-signed.zip"
 ditto -x -k "build/packages/$name-signed.zip" "$work/verify"
 release="$work/verify/$name"
-for binary in "$release/bin/"{rxipfc,inf2ipf,book2md} "$release/crxview.app"; do
+for binary in "$release/bin/"{rxipfc,inf2ipf,md2ipf,book2md} "$release/crxview.app"; do
     codesign --verify --strict --verbose=2 "$binary"
 done
 xcrun stapler validate "$release/crxview.app"

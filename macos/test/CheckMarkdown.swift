@@ -9,6 +9,11 @@ func checkMarkdown(_ book: Book, url: URL) async throws {
     precondition(exported == source)
 
     if url.lastPathComponent == "Markdown.md" {
+        let project = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try book.recover(to: project)
+        defer { try? FileManager.default.removeItem(at: project) }
+        let ipf = try String(contentsOf: project.appendingPathComponent("book.ipf"), encoding: .utf8)
+        precondition(ipf.contains(":h2 id=T3.Code and links"))
         try await checkMarkdownRefresh()
         precondition(sections.map { $0.topic.level } == [1, 2, 2, 2])
         precondition(document.target("a-readers-notebook") == 0)

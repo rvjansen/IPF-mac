@@ -3,15 +3,27 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef MD2IPF
+#define TOOL "md2ipf"
+#define INPUT "input.md"
+#define FORMAT "Markdown"
+#define MARKDOWN 1
+#else
+#define TOOL "inf2ipf"
+#define INPUT "input.inf"
+#define FORMAT "INF or HLP"
+#define MARKDOWN 0
+#endif
+
 int main(int argc,char **argv) {
     if (argc<2 || argc>3) {
-        fputs("Usage: inf2ipf input.inf [new-project-directory]\n",stderr);
+        fputs("Usage: " TOOL " " INPUT " [new-project-directory]\n",stderr);
         return 2;
     }
     int status;
     inf_book *book = inf_open(argv[1],&status);
-    if (!book || inf_is_boo(book) || inf_is_markdown(book) || inf_is_pdf(book) || inf_is_djvu(book)) {
-        fputs("inf2ipf: cannot read INF or HLP book\n",stderr);
+    if (!book || inf_is_boo(book) || inf_is_markdown(book) != MARKDOWN || inf_is_pdf(book) || inf_is_djvu(book)) {
+        fputs(TOOL ": cannot read " FORMAT " book\n",stderr);
         inf_close(book);
         return 1;
     }
@@ -28,10 +40,12 @@ int main(int argc,char **argv) {
         strcpy(ext && ext>base ? ext : folder+strlen(folder),".recovered");
     }
     status = inf_recover(book,folder);
-    if (status) fprintf(stderr,"inf2ipf: %s\n",status==INF_IO ?
+    if (status) fprintf(stderr,TOOL ": %s\n",status==INF_IO ?
         "cannot create project; choose a new directory in a writable location" : "could not reconstruct book");
     else {
-        printf("Recovered %zu topics in %s/book.ipf\n",inf_topic_count(book),folder);
+        size_t count = inf_topic_count(book);
+        printf("%s %zu topic%s in %s/book.ipf\n",MARKDOWN ? "Converted" : "Recovered",
+               count,count==1 ? "" : "s",folder);
         printf("See %s/README.txt for the rxipfc command.\n",folder);
     }
     free(folder);

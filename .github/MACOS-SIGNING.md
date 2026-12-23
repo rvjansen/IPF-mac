@@ -1,7 +1,7 @@
 # Optional Developer ID signing for macOS
 
 The default ZIP uses ad hoc signing. The optional `macos-sign` job uses
-a fresh GitHub-hosted Mac to sign the tested app and three command-line
+a fresh GitHub-hosted Mac to sign the tested app and four command-line
 tools with hardened runtime and secure timestamps. It submits the ZIP to
 Apple, waits for acceptance, staples the app, checks Gatekeeper and creates
 `crxview-macos-arm64-signed.zip`. ZIP files themselves cannot be stapled.

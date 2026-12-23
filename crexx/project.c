@@ -1,7 +1,7 @@
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include "project.h"
-/* Native filesystem boundary for inf2ipf. The VM never sees a command
+/* Native filesystem boundary for IPF projects. The VM never sees a command
    line, and only completed projects become visible at the destination. */
 #include "inf.h"
 #include <stdio.h>
@@ -12,8 +12,11 @@
 #include <windows.h>
 #include <direct.h>
 #define rmdir _rmdir
+#define strcasecmp _stricmp
 #else
 #include <unistd.h>
+#include <sys/stat.h>
+#include <strings.h>
 #endif
 
 typedef struct {
@@ -24,7 +27,7 @@ typedef struct {
 typedef struct {
     char *folder;
     asset *images;
-    size_t count;
+    size_t count, bitmap_bytes;
 } project;
 
 static char *filename(const project *p, const char *name) {
@@ -50,6 +53,17 @@ static void image_name(char *name,uint32_t offset) {
     snprintf(name,32,"image-%u.bmp",offset);
 }
 
+static int store_bitmap(project *p,uint32_t offset,const unsigned char *bmp,size_t length) {
+    asset *images = realloc(p->images,(p->count+1)*sizeof(*images));
+    if (!images) return INF_LIMIT;
+    p->images = images;
+    images[p->count++] = (asset){offset,bmp!=NULL};
+    if (!bmp) return INF_OK;
+    char name[32];
+    image_name(name,offset);
+    return write_file(p,name,bmp,length);
+}
+
 /* 1 = written, 0 = unavailable, -1 = already reported unavailable. */
 static int save_bitmap(const inf_book *book,void *context,uint32_t offset,int *state) {
     project *p = context;
@@ -59,20 +73,75 @@ static int save_bitmap(const inf_book *book,void *context,uint32_t offset,int *s
             return INF_OK;
         }
     }
-    asset *images = realloc(p->images,(p->count+1)*sizeof(*images));
-    if (!images) return INF_LIMIT;
-    p->images = images;
     size_t length;
     unsigned char *bmp = inf_bitmap(book,offset,&length);
     *state = bmp != NULL;
-    images[p->count++] = (asset){offset,*state};
-    if (!bmp) return INF_OK;
-    char name[32];
-    image_name(name,offset);
-    int rc = write_file(p,name,bmp,length);
+    int rc = store_bitmap(p,offset,bmp,length);
     free(bmp);
     return rc;
 }
+
+#ifndef INF_BYTECODE
+/* Only package plain relative BMP paths under the document directory.
+   Never follow symlinks, Windows reparse points or network references. */
+int project_markdown_bitmap(void *context,const char *source,const char *text,unsigned *id) {
+    project *p = context;
+    const char *start = strstr(text,"](");
+    if (!start) return INF_OK;
+    start += 2;
+    size_t n = strlen(start);
+    if (n < 6 || strcasecmp(start+n-5,".bmp)") || strpbrk(start,"\\:\r\n")) return INF_OK;
+    const char *base = strrchr(source,'/');
+#ifdef _WIN32
+    const char *back = strrchr(source,'\\');
+    if (back && (!base || back>base)) base = back;
+#endif
+    size_t prefix = base ? (size_t)(base-source)+1 : 0;
+    char *path = malloc(prefix+n);
+    if (!path) return INF_LIMIT;
+    memcpy(path,source,prefix);
+    memcpy(path+prefix,start,n-1);
+    path[prefix+n-1] = 0;
+    int rc = INF_OK;
+    for (char *part = path+prefix; ; ) {
+        char *slash = strchr(part,'/');
+        if (slash) *slash = 0;
+        if (!*part || !strcmp(part,"..")) goto done;
+#ifdef _WIN32
+        if (strcmp(part,".") && strchr(". ",part[strlen(part)-1])) goto done;
+        DWORD attr = GetFileAttributesA(path);
+        if (attr==INVALID_FILE_ATTRIBUTES || (attr & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DEVICE))) goto done;
+#else
+        struct stat st;
+        if (lstat(path,&st) || (slash ? !S_ISDIR(st.st_mode) : !S_ISREG(st.st_mode))) goto done;
+#endif
+        if (!slash) break;
+        *slash = '/';
+        part = slash+1;
+    }
+    FILE *f = fopen(path,"rb");
+    if (!f) goto done;
+    long size = fseek(f,0,SEEK_END) ? -1 : ftell(f);
+    if (size >= 26 && size <= 16*1024*1024) {
+        rewind(f);
+        unsigned char *bmp = malloc(size);
+        if (!bmp) rc = INF_LIMIT;
+        else if (fread(bmp,1,size,f)==(size_t)size && !memcmp(bmp,"BM",2)) {
+            p->bitmap_bytes += size;
+            if (p->bitmap_bytes > 64*1024*1024) rc = INF_LIMIT;
+            else {
+                *id = (unsigned)p->count+1;
+                rc = store_bitmap(p,*id,bmp,size);
+            }
+        }
+        free(bmp);
+    }
+    fclose(f);
+done:
+    free(path);
+    return rc;
+}
+#endif
 
 static int publish(const char *from,const char *to) {
 #if defined(__APPLE__)
@@ -85,7 +154,7 @@ static int publish(const char *from,const char *to) {
 }
 
 int inf_recover(const inf_book *book,const char *folder) {
-    if (!book || inf_is_boo(book) || inf_is_markdown(book) || inf_is_pdf(book) || inf_is_djvu(book) || !folder || !*folder) return INF_INVALID;
+    if (!book || inf_is_boo(book) || inf_is_pdf(book) || inf_is_djvu(book) || !folder || !*folder) return INF_INVALID;
     size_t n = strlen(folder);
     project p = {0};
     p.folder = malloc(n+24);

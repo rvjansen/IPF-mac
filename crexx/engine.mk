@@ -1,6 +1,6 @@
 # Included from the repository root. No Swift compiler is needed here.
 BUILD ?= macos/build
-MODULES = inf_reader markdown_reader boo_reader inf_layout boo_layout djvu_reader pdf_reader bitmap inf2ipf markdown
+MODULES = inf_reader markdown_reader boo_reader inf_layout boo_layout djvu_reader pdf_reader bitmap inf2ipf md2ipf markdown
 PACKAGES = $(addprefix $(BUILD)/lib,$(addsuffix .a,$(MODULES)))
 $(BUILD)/libboo_layout.a: EXTRA_MODULES = "$(abspath $(CREXX_BIN))/classlib.rxbin"
 $(BUILD)/libboo_layout.a: $(CREXX_BIN)/classlib.rxbin
@@ -28,6 +28,10 @@ $(BUILD)/bin/inf2ipf: crexx/cli.c $(BUILD)/libinf.a
 	mkdir -p $(BUILD)/bin
 	$(CC) -O2 $^ $(RUNTIME) -o $@
 
+$(BUILD)/bin/md2ipf: crexx/cli.c $(BUILD)/libinf.a
+	mkdir -p $(BUILD)/bin
+	$(CC) -O2 -DMD2IPF $^ $(RUNTIME) -o $@
+
 ifeq ($(shell uname -s),Darwin)
 MD_NATIVE = macos/pdf_text.m
 MD_FLAGS = -fobjc-arc -framework PDFKit -framework Foundation
@@ -36,10 +40,11 @@ $(BUILD)/bin/book2md: crexx/book2md.c $(MD_NATIVE) $(BUILD)/libinf.a
 	mkdir -p $(BUILD)/bin
 	$(CC) -O2 $(MD_FLAGS) $^ $(RUNTIME) -o $@
 
-.PHONY: inf2ipf engine book2md
+.PHONY: inf2ipf md2ipf engine book2md
+md2ipf: $(BUILD)/bin/md2ipf
 book2md: $(BUILD)/bin/book2md
 inf2ipf: $(BUILD)/bin/inf2ipf
-engine: inf2ipf book2md rxipfc
+engine: inf2ipf md2ipf book2md rxipfc
 
 $(BUILD)/engine-test: crexx/check.c $(BUILD)/libinf.a
 	$(CC) -O2 $^ $(RUNTIME) -o $@

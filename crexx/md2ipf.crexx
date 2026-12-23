@@ -1,0 +1,332 @@
+/* Each pair is a decoded Markdown block style and its UTF-8 text.
+   Resolve headings and reference definitions before emitting forward links. */
+options levelb
+import rxfnsb
+arg fields = .string[]
+nl = d2c(10)
+anchors = nl
+refs = nl
+titles = .string[]
+topics = 0
+p = 0
+kind = ''
+text = ''
+do p = 1 to fields[0] by 2
+  kind = word(fields[p],1)
+  text = fields[p+1]
+  if kind == 'heading' then do
+    topics = topics+1
+    title = inlineText(text,0,'','')
+    titles[topics] = title
+    base = slug(title)
+    key = base
+    suffix = 0
+    do while pos(nl||key||'=',anchors) > 0
+      suffix = suffix+1
+      key = base||'-'||suffix
+    end
+    anchors = anchors||key||'='||topics||nl
+  end
+  if kind == 'reference' then do
+    stop = pos(']:',text)
+    refs = refs||lower(substr(text,2,stop-2))||'='||word(substr(text,stop+2),1)||nl
+  end
+end
+
+say ':userdoc.'
+say ':title.'||escape(limited(titles[1],48))
+say ':docprof toc=123456.'
+depth = 0
+lists = .string[]
+indents = .int[]
+topic = 0
+missing = 0
+hasWords = 0
+do p = 1 to fields[0] by 2
+  style = fields[p]
+  kind = word(style,1)
+  text = fields[p+1]
+  indent = -1
+  list = 'ul'
+  mark = word(style,3)
+  if kind == 'item' then do
+    indent = word(style,2)
+    if pos(right(mark,1),'.)') > 0 then list = 'ol'
+  end
+  do while depth > 0
+    if indents[depth] < indent then leave
+    if indents[depth] = indent & lists[depth] == list then leave
+    say ':e'||lists[depth]||'.'
+    depth = depth-1
+  end
+  select
+    when kind == 'heading' then do
+      topic = topic+1
+      say ''
+      say ':h'||word(style,2)||' id=T'||topic||'.'||escape(limited(titles[topic],240))
+    end
+    when kind == 'code' then do
+      if strip(text) <> '' then hasWords = 1
+      say ':xmp.'
+      say escape(text)
+      say ':exmp.'
+    end
+    when kind == 'table' then do
+      hasWords = 1
+      say tableText(text)
+    end
+    when kind == 'reference' then iterate
+    when kind == 'rule' then say ':p.'||copies('-',40)
+    when kind == 'image' & word(style,2) <> '0' then say ":artwork name='image-"||word(style,2)||".bmp'."
+    otherwise do
+      prefix = ':p.'
+      if kind == 'quote' then prefix = ':p.> '
+      if kind == 'image' then missing = missing+1
+      if kind == 'item' then do
+        open = depth = 0
+        if depth > 0 then open = indents[depth] < indent
+        if open & depth < 85 then do
+          depth = depth+1
+          lists[depth] = list
+          indents[depth] = indent
+          say ':'||list||'.'
+        end
+        prefix = ':li.'
+        if mark == 'done' then prefix = ':li.[x] '
+        if mark == 'todo' then prefix = ':li.[ ] '
+      end
+      body = inlineText(wrapTokens(text),1,anchors,refs)
+      if strip(body) <> '' | kind == 'quote' then hasWords = 1
+      say prefix||changestr(nl,body,nl||'.br'||nl)
+    end
+  end
+end
+do i = depth to 1 by -1
+  say ':e'||lists[i]||'.'
+end
+/* An INF vocabulary must have at least one entry, even for a document
+   containing only headings, reference definitions or artwork. */
+if hasWords = 0 then do
+  say ':xmp.'
+  say ' '
+  say ':exmp.'
+end
+say ':euserdoc.'
+say 'UTF-8 IPF from Markdown, '||topics||' topics.'
+say 'Run this command in this folder:'
+say 'rxipfc --utf8 book.ipf book.inf'
+if missing > 0 then say missing||' image(s) represented as text. Only local BMP artwork is packaged.'
+return 0
+
+/* IPF dictionary words allow 254 bytes. Break exceptionally long runs
+   without adding visible spaces. Examples and tables are already chunked. */
+wrapTokens: procedure = .string
+  arg text = .string
+  if length(text) <= 254 then return text
+  out = ''
+  start = 1
+  run = 0
+  code = 0
+  do i = 0 to length(text)-1
+    assembler strchar code,text,i
+    if (code >= 48 & code <= 57) | (code >= 65 & code <= 90) | (code >= 97 & code <= 122) then run = run+1
+    else run = 0
+    if run > 254 then do
+      piece = substr(text,start,i+1-start)||d2c(8203)
+      assembler append out,piece
+      start = i+1
+      run = 1
+    end
+  end
+  return out||substr(text,start)
+
+limited: procedure = .string
+  arg text = .string, maximum = .int
+  /* rxipfc limits the encoded byte count, not the character count. */
+  bytes = 0
+  code = 0
+  do i = 0 to length(text)-1
+    assembler strchar code,text,i
+    bytes = bytes+1+(code > 127)+(code > 2047)+(code > 65535)
+    if bytes > maximum then return left(text,i)
+  end
+  return text
+
+escape: procedure = .string
+  arg text = .string
+  text = changestr('&',text,'&amp.')
+  text = changestr(':',text,'&colon.')
+  text = changestr(d2c(13),text,' ')
+  if left(text,1) == '.' then text = '&per.'||substr(text,2)
+  return changestr(d2c(10)||'.',text,d2c(10)||'&per.')
+
+slug: procedure = .string
+  arg title = .string
+  name = ''
+  title = lower(title)
+  code = 0
+  do i = 1 to length(title)
+    ch = substr(title,i,1)
+    at = i-1
+    assembler strchar code,title,at
+    /* Ignore typographic punctuation, including curly apostrophes. */
+    if code >= 8192 & code <= 8303 then iterate
+    if ch == ' ' then name = name||'-'
+    else if pos(ch,'abcdefghijklmnopqrstuvwxyz0123456789-_') > 0 | code > 127 then name = name||ch
+  end
+  return name
+
+lookup: procedure = .string
+  arg entries = .string, key = .string
+  nl = d2c(10)
+  if pos(nl,key) > 0 | pos('=',key) > 0 then return ''
+  start = pos(nl||key||'=',entries)
+  if start = 0 then return ''
+  start = start+length(key)+2
+  return substr(entries,start,pos(nl,entries,start)-start)
+
+/* In headings and table cells only the displayed text is wanted. */
+inlineText: procedure = .string
+  arg text = .string, rich = .int, anchors = .string, refs = .string
+  out = ''
+  part = ''
+  start = 1
+  i = 1
+  do while i <= length(text)
+    ch = substr(text,i,1)
+    token = ch
+    before = ''
+    after = ''
+    value = ''
+    next = i+1
+    select
+      when ch == d2c(92) & next <= length(text) & pos(substr(text,next,1),'*_[]`~!|()'||d2c(92)) > 0 then do
+        value = substr(text,next,1)
+        next = next+1
+      end
+      when ch == '[' | substr(text,i,2) == '![' then do
+        if ch == '!' then next = next+1
+        stop = pos(']',text,next)
+        if stop = 0 then do
+          i = i+1
+          iterate
+        end
+        value = substr(text,next,stop-next)
+        next = stop+1
+        bracket = substr(text,next,1)
+        url = ''
+        if bracket == '(' | bracket == '[' then do
+          close = ')'
+          if bracket == '[' then close = ']'
+          stop = pos(close,text,next+1)
+          if stop > 0 then do
+            url = substr(text,next+1,stop-next-1)
+            if bracket == '[' then do
+              if url == '' then url = value
+              url = lookup(refs,lower(url))
+            end
+            next = stop+1
+          end
+        end
+        else url = lookup(refs,lower(value))
+        if url == '' then do
+          i = i+1
+          iterate
+        end
+        target = ''
+        if left(url,1) == '#' then target = lookup(anchors,slug(substr(url,2)))
+        if ch == '!' then value = '[Image: '||value||']'
+        else if target <> '' then do
+          before = ':link reftype=hd refid=T'||target||'.'
+          after = ':elink.'
+        end
+        else if rich & value <> url then value = value||' ('||url||')'
+      end
+      when pos(ch,'*_`~') > 0 then do
+        if substr(text,i,2) == ch||ch then token = ch||ch
+        next = i+length(token)
+        stop = pos(token,text,next)
+        insideWord = ch == '_' & i > 1 & pos(lower(substr(text,max(1,i-1),1)),'abcdefghijklmnopqrstuvwxyz0123456789') > 0
+        if stop <= next | token == '~' | insideWord | (ch <> '`' & substr(text,next,1) == ' ') then do
+          i = i+1
+          iterate
+        end
+        value = substr(text,next,stop-next)
+        next = stop+length(token)
+        tag = 'hp1'
+        if length(token) = 2 then tag = 'hp2'
+        if ch == '`' then tag = 'hp4'
+        if ch == '~' then tag = 'hp5'
+        before = ':'||tag||'.'
+        after = ':e'||tag||'.'
+      end
+      otherwise do
+        i = i+1
+        iterate
+      end
+    end
+    part = substr(text,start,i-start)
+    if rich then piece = escape(part)||before||escape(value)||after
+    else piece = part||value
+    assembler append out,piece
+    start = next
+    i = next
+  end
+  part = substr(text,start)
+  if rich then part = escape(part)
+  return out||part
+
+tableText: procedure = .string
+  arg text = .string
+  nl = d2c(10)
+  raw = changestr(d2c(92)||'|',text,d2c(1))||nl
+  start = 1
+  row = 0
+  cols = 0
+  cells = .string[]
+  widths = .int[]
+  do while start <= length(raw)
+    stop = pos(nl,raw,start)
+    line = strip(substr(raw,start,stop-start))
+    start = stop+1
+    row = row+1
+    if row = 2 then iterate
+    if left(line,1) == '|' then line = substr(line,2)
+    if right(line,1) <> '|' then line = line||'|'
+    col = 0
+    cursor = 1
+    do while cursor <= length(line)
+      bar = pos('|',line,cursor)
+      cell = strip(substr(line,cursor,bar-cursor))
+      cursor = bar+1
+      col = col+1
+      if row = 1 then do
+        cols = col
+        widths[col] = 1
+      end
+      if col > cols then leave
+      cell = inlineText(changestr(d2c(1),cell,'|'),0,'','')
+      cells[(row-1)*cols+col] = escape(cell)
+      widths[col] = max(widths[col],length(escape(cell)))
+    end
+    do j = col+1 to cols
+      cells[(row-1)*cols+j] = ''
+    end
+  end
+  if cols = 0 | cols > 100 then return ':xmp.'||nl||escape(text)||nl||':exmp.'
+  spec = ''
+  c = 0
+  do c = 1 to cols
+    if widths[c] > 999 then return ':xmp.'||nl||escape(text)||nl||':exmp.'
+    spec = spec||' '||widths[c]
+  end
+  out = ":table cols='"||strip(spec)||"'."
+  do r = 1 to row
+    if r = 2 then iterate
+    out = out||nl||':row.'
+    do c = 1 to cols
+      part = nl||':c.'||cells[(r-1)*cols+c]
+      assembler append out,part
+    end
+  end
+  return out||nl||':etable.'
