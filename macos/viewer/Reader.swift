@@ -68,6 +68,9 @@ final class Session: ObservableObject {
         }
     }
 
+    // A refreshed Markdown book keeps the same scroll view and keyboard focus.
+    var documentID = UUID()
+    var markdownRevision: MarkdownRevision?
     var markdown: MarkdownDocument?
     var pdf: PDFDocument?
     var contents = [Book.Topic]()
@@ -153,7 +156,7 @@ private struct PageKeys: NSViewRepresentable {
         }
 
         private var token: Any?
-        private weak var focusedBook: Book?
+        private var focusedDocument: UUID?
 
         override var acceptsFirstResponder: Bool { true }
 
@@ -163,13 +166,13 @@ private struct PageKeys: NSViewRepresentable {
         }
 
         func focusNewBook() {
-            guard let window, let book = session?.book, book !== focusedBook else { return }
+            guard let window, let id = session?.documentID, id != focusedDocument else { return }
             // Let SwiftUI finish installing the sidebar and its default text field.
             // Only take focus on a new document so Command-F and clicks still work.
-            DispatchQueue.main.async { [weak self, weak window, weak book] in
-                guard let self, let window, let book, self.window === window,
-                      self.session?.book === book, self.focusedBook !== book else { return }
-                if window.makeFirstResponder(self) { self.focusedBook = book }
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, self.window === window,
+                      self.session?.documentID == id, self.focusedDocument != id else { return }
+                if window.makeFirstResponder(self) { self.focusedDocument = id }
             }
         }
 
@@ -385,14 +388,16 @@ struct Library: View {
         session.opening = Task { @MainActor in
             defer { if !Task.isCancelled { session.opening = nil } }
             do {
-                let (book, markdown) = try await Task.detached(priority: .userInitiated) {
+                let (book, markdown, revision) = try await Task.detached(priority: .userInitiated) {
+                    let revision = MarkdownRevision(url)
                     let book = try Book(url: url)
                     let markdown = book.isMarkdown ? try MarkdownDocument(book: book, url: url) : nil
-                    return (book, markdown)
+                    return (book, markdown, revision)
                 }.value
                 guard !Task.isCancelled else { return }
                 try present(book, url: url, markdown: markdown)
                 if let markdown {
+                    session.markdownRevision = revision
                     session.history = history
                     session.navigate(to: fragment.flatMap(markdown.target) ?? section)
                 }
@@ -400,6 +405,42 @@ struct Library: View {
                 if !Task.isCancelled { session.error = error.localizedDescription }
             }
         }
+    }
+
+    private func refreshMarkdown() async {
+        guard let old = session.markdown, let original = session.book,
+              let (book, document, revision) = try? await MarkdownRevision.next(
+                at: old.url, after: session.markdownRevision),
+              !Task.isCancelled, session.book === original else { return }
+
+        let indices = old.remap(to: document)
+        func target(_ index: Int) -> Int {
+            indices[index] ?? min(index, document.sections.count - 1)
+        }
+        let current = target(session.selection ?? 0)
+        session.history = session.history.map { entry in
+            if case let .markdown(url, index) = entry, url == old.url {
+                return .markdown(url, target(index))
+            }
+            return entry
+        }
+        session.markdownRevision = revision
+        session.markdown = document
+        session.contents = document.sections.map(\.topic)
+        session.chapters = Chapters(levels: session.contents.map(\.level))
+        session.collapsed = Set(session.collapsed.compactMap { indices[$0] })
+            .intersection(session.chapters.branches)
+        session.collapsed.subtract(session.chapters.ancestors[current])
+        session.thumbnails = ThumbnailLoader(pdfURL: nil)
+        session.hits = []
+        session.book = book
+        session.selectedRow = current
+        session.selection = current
+    }
+
+    private struct SearchKey: Equatable {
+        let query: String
+        let book: ObjectIdentifier?
     }
 
     private func present(_ newBook: Book, url: URL, markdown: MarkdownDocument? = nil) throws {
@@ -419,6 +460,7 @@ struct Library: View {
         session.history = []
         session.hits = []
         session.projectName = url.deletingPathExtension().lastPathComponent
+        session.documentID = UUID()
         session.book = newBook
         session.query = ""
         searchFocused = false
@@ -523,7 +565,7 @@ struct Library: View {
                     }
                 }
                 .padding(12)
-                .task(id: session.query) {
+                .task(id: SearchKey(query: session.query, book: session.book.map(ObjectIdentifier.init))) {
                     let query = session.query
                     session.hits = []
                     session.searching = false
@@ -635,7 +677,7 @@ struct Library: View {
                             }
                         }
                     }
-                }.id(layout.paired).id(ObjectIdentifier(book))
+                }.id(layout.paired).id(session.documentID)
                 .overlay(alignment: .leading) {
                     if destination(-1) != nil { PageEdgeButton(forward: false) { turn(-1) } }
                 }
@@ -647,6 +689,7 @@ struct Library: View {
                 Button("Open a book…", action: open)
             }
         }
+        .task(id: session.book.map(ObjectIdentifier.init)) { await refreshMarkdown() }
         .overlay {
             if session.opening != nil {
                 ProgressView("Opening document…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))

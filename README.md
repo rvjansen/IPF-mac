@@ -133,6 +133,10 @@ or a book exported by crxview. Click a heading in **Contents** to jump to
 it. Switch off **Continuous Markdown** in Reading Settings to turn one
 section at a time. Command-F searches the displayed text across sections.
 
+Save the file in another editor to refresh the open macOS preview automatically.
+The viewer keeps the current heading when possible and updates search results.
+If the file is temporarily missing or empty, the last preview stays visible.
+
 The [cREXX reader](crexx/markdown_reader.crexx) groups headings, paragraphs,
 lists, quotes, code fences and tables. The macOS viewer uses Foundation
 for inline formatting and links. It supports common GitHub Flavored Markdown

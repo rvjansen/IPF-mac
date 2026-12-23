@@ -9,6 +9,7 @@ func checkMarkdown(_ book: Book, url: URL) async throws {
     precondition(exported == source)
 
     if url.lastPathComponent == "Markdown.md" {
+        try await checkMarkdownRefresh()
         precondition(sections.map { $0.topic.level } == [1, 2, 2, 2])
         precondition(document.target("a-readers-notebook") == 0)
         precondition(document.target("code-and-links") == 2 && document.target("data-1") == 3)
@@ -41,4 +42,33 @@ func checkMarkdown(_ book: Book, url: URL) async throws {
         precondition(document.localFile(URL(string: "https://example.org/pixel.png")!) == nil)
     }
     print("Verified", sections.count, "Markdown sections in", url.lastPathComponent)
+}
+
+private func checkMarkdownRefresh() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("Preview.md")
+    try Data("# Start\n## Keep\nOriginal".utf8).write(to: file)
+    let original = try MarkdownDocument(book: Book(url: file), url: file)
+    let revision = MarkdownRevision(file)
+    let updates = Task {
+        let (_, edited, first) = try await MarkdownRevision.next(at: file, after: revision)
+        precondition(edited.sections.last!.text.contains("Changed"))
+        try Data("# Start\n## Added\n## Keep\nReplacement".utf8).write(to: file, options: .atomic)
+        let (_, replaced, second) = try await MarkdownRevision.next(at: file, after: first)
+        precondition(original.remap(to: replaced)[1] == 2)
+        try FileManager.default.moveItem(at: file, to: directory.appendingPathComponent("Preview.md~"))
+        try await Task.sleep(for: .milliseconds(700))
+        try Data("# Restored\nNew text".utf8).write(to: file)
+        let (_, restored, _) = try await MarkdownRevision.next(at: file, after: second)
+        precondition(restored.sections.first?.topic.title == "Restored")
+    }
+    let timeout = Task {
+        try await Task.sleep(for: .seconds(10))
+        updates.cancel()
+    }
+    defer { timeout.cancel(); updates.cancel() }
+    try Data("# Start\n## Keep\nChanged".utf8).write(to: file)
+    try await updates.value
 }
