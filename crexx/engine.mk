@@ -51,3 +51,4 @@ engine-check: engine $(BUILD)/engine-test
 	$(BUILD)/engine-test $(BUILD)/pages.pdf $(BUILD)/cycle.pdf $(BUILD)/encrypted.pdf $(BUILD)/vector.pdf $(BUILD)/single.djv $(BUILD)/bundle.djvu $(BUILD)/truncated.djvu
 	python3 crexx/test_export.py $(BUILD)/bin
 	python3 crexx/test_markdown.py $(BUILD)/bin
+	python3 crexx/test_bookmanager.py $(BUILD)/bin

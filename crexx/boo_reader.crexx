@@ -38,7 +38,8 @@ do while starts[0] < topics
   if bound > size then return 1
 end
 if topics = 0 then return 1
-if starts[1] <> 2 then return 1
+/* Front matter can span several records. The validated index above
+   marks the first topic as well as all subsequent boundaries. */
 starts[topics+1] = records+1
 
 /* Keep spacing prefixes out of the text until token assembly. */
