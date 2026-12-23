@@ -23,14 +23,16 @@ for supported layers and limitations.
 ## Reading settings
 
 Click the gear to select the page appearance, enable **Two Pages** separately
-for PDF, DjVu and BookManager, or switch off horizontal swipes.
+for PDF, DjVu and BookManager, or switch off page-turning swipes.
 Only mouse and trackpad swipes animate the page change. Keyboard and toolbar
 navigation is instant. Reduce Motion also disables the slide for swipes.
 Two-page mode stays active as you resize the window. BookManager
 shows independently scrollable topics. INF and HLP keep a single topic.
 
-Swipe horizontally over the reading area to turn one page or pair. Scroll
-vertically to read. A horizontally scrollable view keeps its pan gesture.
+Click halfway up the left or right edge of the reading area to go back or
+forward one page or pair. Arrows appear on hover. You can also swipe
+horizontally or vertically. If the page extends beyond the window in the
+direction of the swipe, the gesture scrolls within the page.
 Selecting an outline item, search result or link jumps directly to it.
 
 **Open DjVu on Page 2** applies when opening the next multi-page scan. In

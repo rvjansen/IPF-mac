@@ -47,12 +47,12 @@ final class Session: ObservableObject {
 
     var usesOutline: Bool { pdf != nil || book?.isDjVu == true }
 
-    func navigate(to i: Int, turning: Bool = false) {
+    func navigate(to i: Int, slide: CATransitionSubtype? = nil) {
         guard book?.topics.indices.contains(i) == true else { return }
         selectedRow = usesOutline ? contents.firstIndex { $0.index == i } : i
         if let row = selectedRow { collapsed.subtract(chapters.ancestors[row]) }
         query = ""
-        navigation = PageNavigation(index: i, isTurn: turning)
+        navigation = PageNavigation(index: i, slide: slide)
     }
 
     func toggle(_ i: Int) {
@@ -97,74 +97,54 @@ final class Session: ObservableObject {
 }
 
 // PDFKit and the sidebar consume arrows before SwiftUI shortcuts see them.
-private enum TurnSource { case swipe, key, button }
-
 // Scope the monitor to the reader window and leave text editing to AppKit.
 private struct PageKeys: NSViewRepresentable {
     let session: Session
-    let turn: (Int, TurnSource) -> Void
+    let turn: (Int, CATransitionSubtype?) -> Void
     let swipes: Bool
 
     final class Monitor: NSView {
         var session: Session?
-        var turn: ((Int, TurnSource) -> Void)?
+        var turn: ((Int, CATransitionSubtype?) -> Void)?
         var swipes = true
-        private var distance: CGPoint?
+        private var gesture: PageSwipe?
 
-        private func canSwipe(_ event: NSEvent) -> Bool {
+        private func pageSwipe(_ event: NSEvent) -> PageSwipe? {
             guard swipes, bounds.contains(convert(event.locationInWindow, from: nil)),
-                  let root = window?.contentView else { return false }
-            // PDFKit can report a wide document while fitting the cover or
-            // changing spreads. Only zoomed PDFs need horizontal panning.
-            if let session, session.pdf != nil, session.size <= 16 { return true }
+                  let root = window?.contentView else { return nil }
+            var swipe = PageSwipe()
+            // PDFKit can report oversized content while fitting a spread.
+            if let session, session.pdf != nil, session.size <= 16 { return swipe }
             var view = root.hitTest(root.convert(event.locationInWindow, from: nil))
             while let child = view {
-                if let scroll = child as? NSScrollView, let document = scroll.documentView,
-                   document.frame.width > scroll.contentView.bounds.width + 1 { return false }
+                if let scroll = child as? NSScrollView, let document = scroll.documentView {
+                    let viewport = scroll.contentView.bounds
+                    if document.frame.width > viewport.width + 1 { swipe.horizontal = false }
+                    if document.frame.height > viewport.height + 1 { swipe.vertical = false }
+                }
                 view = child.superview
             }
-            return true
+            return swipe
         }
 
-        private var horizontal = false
-        private var turned = false
-
-        // Decide once per gesture. Consume the remainder, including momentum,
-        // so PDFKit cannot advance again after our turn.
         func handleGesture(_ event: NSEvent) -> Bool {
+            let result: PageSwipe.Result
             if event.type == .swipe {
-                guard event.deltaX != 0, canSwipe(event) else { return false }
-                turn?(event.deltaX > 0 ? 1 : -1, .swipe)
-                return true
-            }
-            if !event.momentumPhase.isEmpty { return horizontal }
-            if event.phase.contains(.began) {
-                horizontal = false
-                turned = false
-                distance = canSwipe(event) ? .zero : nil
-            }
-            guard var delta = distance, !event.phase.isEmpty else { return false }
-            defer {
-                if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
-                    distance = nil
+                guard let swipe = pageSwipe(event) else { return false }
+                result = swipe.discrete(x: event.deltaX, y: event.deltaY)
+            } else {
+                if !event.momentumPhase.isEmpty { return gesture?.momentum == .consume }
+                guard !event.phase.isEmpty else { return false }
+                if event.phase.contains(.began) { gesture = pageSwipe(event) }
+                if event.phase.contains(.cancelled) {
+                    defer { gesture = nil }
+                    return gesture?.momentum == .consume
                 }
+                guard let move = gesture?.move(x: event.scrollingDeltaX, y: event.scrollingDeltaY) else { return false }
+                result = move
             }
-            if turned || event.phase.contains(.cancelled) { return horizontal }
-            delta.x += event.scrollingDeltaX
-            delta.y += event.scrollingDeltaY
-            distance = delta
-            if !horizontal {
-                if abs(delta.y) >= 6 && abs(delta.y) >= abs(delta.x) {
-                    distance = nil
-                    return false
-                }
-                horizontal = abs(delta.x) >= 6 && abs(delta.x) > 2 * abs(delta.y)
-            }
-            if horizontal && abs(delta.x) >= 40 && abs(delta.x) > 2 * abs(delta.y) {
-                turned = true
-                turn?(delta.x < 0 ? 1 : -1, .swipe)
-            }
-            return horizontal || abs(delta.x) > abs(delta.y)
+            if case let .turn(step, edge) = result { turn?(step, edge) }
+            return result != .pass
         }
 
         private var token: Any?
@@ -201,7 +181,7 @@ private struct PageKeys: NSViewRepresentable {
                     return self.handleGesture(event) ? nil : event
                 }
                 guard let delta = PageKeys.step(event) else { return event }
-                self.turn?(delta, .key)
+                self.turn?(delta, nil)
                 return nil
             }
         }
@@ -228,7 +208,7 @@ private struct PageKeys: NSViewRepresentable {
 private struct TurningPage<Content: View>: NSViewRepresentable {
     let index: Int
     let scheme: ColorScheme
-    let turning: Bool
+    let slide: CATransitionSubtype?
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -248,16 +228,37 @@ private struct TurningPage<Content: View>: NSViewRepresentable {
         view.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         if delta != 0 {
             view.layer?.removeAnimation(forKey: "transition")
-            if turning, abs(delta) == 1, !reduceMotion, view.window != nil {
+            if let slide, abs(delta) == 1, !reduceMotion, view.window != nil {
                 let animation = CATransition()
                 animation.type = .push
-                animation.subtype = delta > 0 ? .fromRight : .fromLeft
+                animation.subtype = slide
                 animation.duration = 0.22
                 animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 view.layer?.add(animation, forKey: "transition")
             }
         }
         view.rootView = content()
+    }
+}
+
+private struct PageEdgeButton: View {
+    let forward: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: forward ? "chevron.right" : "chevron.left")
+                .font(.title2.bold())
+                .frame(width: 32, height: 48)
+                .background(.regularMaterial, in: Capsule())
+                .opacity(hovering ? 1 : 0)
+                .frame(width: 48, height: 120)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(forward ? "Next Page" : "Previous Page")
     }
 }
 
@@ -285,8 +286,8 @@ struct Library: View {
         session.selection.flatMap { layout.destination(from: $0, by: step) }
     }
 
-    private func turn(_ step: Int, from source: TurnSource = .button) {
-        if let target = destination(step) { session.navigate(to: target, turning: source == .swipe) }
+    private func turn(_ step: Int, slide: CATransitionSubtype? = nil) {
+        if let target = destination(step) { session.navigate(to: target, slide: slide) }
     }
 
     private var darkPDF: Bool { pdfAppearance.isDark(in: colorScheme) }
@@ -556,7 +557,7 @@ struct Library: View {
             if let book = session.book, let i = session.selection, book.topics.indices.contains(i) {
                 let pages = layout.pages(at: i)
                 TurningPage(index: layout.spread(i), scheme: darkPDF ? .dark : .light,
-                            turning: session.navigation.isTurn) {
+                            slide: session.navigation.slide) {
                     if session.pdf != nil {
                         // PDFKit manages both pages, including zoom and selection.
                         page(book, i)
@@ -571,6 +572,12 @@ struct Library: View {
                         }
                     }
                 }.id(layout.paired).id(ObjectIdentifier(book))
+                .overlay(alignment: .leading) {
+                    if destination(-1) != nil { PageEdgeButton(forward: false) { turn(-1) } }
+                }
+                .overlay(alignment: .trailing) {
+                    if destination(1) != nil { PageEdgeButton(forward: true) { turn(1) } }
+                }
                 .background(PageKeys(session: session, turn: turn, swipes: swipes))
             } else {
                 Button("Open a book…", action: open)

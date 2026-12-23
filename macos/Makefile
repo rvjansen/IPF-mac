@@ -43,7 +43,7 @@ SWIFT = MACOSX_DEPLOYMENT_TARGET=13.0 /usr/bin/swiftc -module-cache-path build/m
 VIEWER = crxview
 IPFC_DATA = $(wildcard helper/*.nls helper/enti*.txt)
 include ../crexx/forge.mk
-PAGE_VIEWS = viewer/Book.swift viewer/Bitmap.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Page.swift viewer/Thumbnails.swift
+PAGE_VIEWS = viewer/PageSwipe.swift viewer/Book.swift viewer/Bitmap.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Page.swift viewer/Thumbnails.swift
 VIEWER_FLAGS = -import-objc-header ../crexx/inf.h build/libinf.a $(RUNTIME)
 APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check

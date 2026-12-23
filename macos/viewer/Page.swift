@@ -3,7 +3,11 @@ import SwiftUI
 // An adjacent destination alone does not imply a physical page turn.
 struct PageNavigation {
     var index: Int?
+    #if os(macOS)
+    var slide: CATransitionSubtype?
+    #else
     var isTurn = false
+    #endif
 
     var selection: Int? {
         get { index }

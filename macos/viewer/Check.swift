@@ -1,7 +1,39 @@
 import Foundation
 
 @main struct Check {
+    static func checkPageSwipes() {
+        for step in [-1, 1] {
+            let sign = CGFloat(step)
+            let vertical = PageSwipe.Result.turn(step, step > 0 ? .fromBottom : .fromTop)
+            let sideways = PageSwipe.Result.turn(step, step > 0 ? .fromRight : .fromLeft)
+            var swipe = PageSwipe()
+            precondition(swipe.discrete(x: 0, y: sign) == vertical)
+            precondition(swipe.move(x: 1, y: -10 * sign) == .consume)
+            precondition(swipe.move(x: 0, y: -30 * sign) == vertical)
+            precondition(swipe.move(x: 0, y: -60 * sign) == .consume)
+            precondition(swipe.momentum == .consume)
+
+            var tall = PageSwipe()
+            tall.vertical = false
+            precondition(tall.move(x: 1, y: -50 * sign) == .pass)
+            precondition(tall.move(x: 90, y: 0) == .pass)
+            precondition(tall.momentum == .pass)
+            precondition(tall.discrete(x: 0, y: sign) == .pass)
+
+            var wide = PageSwipe()
+            wide.horizontal = false
+            precondition(wide.discrete(x: sign, y: 0) == .pass)
+            precondition(wide.move(x: 0, y: -50 * sign) == vertical)
+            var horizontal = PageSwipe()
+            precondition(horizontal.discrete(x: sign, y: 0) == sideways)
+            precondition(horizontal.move(x: -50 * sign, y: 2) == sideways)
+        }
+        var diagonal = PageSwipe()
+        precondition(diagonal.move(x: 50, y: 45) == .pass)
+    }
+
     static func main() async throws {
+        checkPageSwipes()
         let tree = Chapters(levels: [1, 2, 4, 2, 1, 2])
         precondition(tree.branches == [0, 1, 4])
         precondition(tree.visible(collapsed: tree.branches) == [0, 4])
