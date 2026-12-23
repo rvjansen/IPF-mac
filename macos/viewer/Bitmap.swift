@@ -11,9 +11,12 @@ extension Book {
     }
 
     func bitmap(at offset: Int) throws -> CGImage {
+        let key = NSNumber(value: offset)
+        if let image = bitmapCache.object(forKey: key) { return image }
         let data = try bitmapFile(at: offset)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure.malformed }
+        bitmapCache.setObject(image, forKey: key, cost: data.count + image.bytesPerRow * image.height)
         return image
     }
 }

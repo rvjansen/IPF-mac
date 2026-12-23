@@ -47,19 +47,19 @@ end
 if leftBytes <> 0 then return 1
 return 0
 
-/* MSB-first LZW. Store dictionary slices as offsets into the current
-   hex buffer, including the first character of the next phrase. */
+/* MSB-first LZW. Keep hex phrases and count remaining hex digits so
+   lookups and bounds checks never rescan the growing output string. */
 expand: procedure = .string
   arg b = .binary, p = .int, finish = .int, limit = .int
-  starts = .int[]
-  sizes = .int[]
-  previous = 0
+  phrases = .string[]
+  previous = ''
   nextCode = 258
   width = 9
   bits = 0
   buffer = 0
   out = ''
-  do while (p < finish | bits > 0) & length(out) < 2*limit
+  remaining = 2*limit
+  do while p < finish | bits > 0
     do while bits < width
       buffer = buffer*256
       if p < finish then buffer = buffer+binbyte(b,p+1)
@@ -74,25 +74,25 @@ expand: procedure = .string
     if code = 256 then do
       width = 9
       nextCode = 258
-      previous = 0
+      previous = ''
       iterate
     end
-    start = length(out)+1
     select
       when code < 256 then piece = d2x(code,2)
-      when code < nextCode then piece = substr(out,starts[code],sizes[code])
-      when code = nextCode & previous > 0 then piece = substr(out,previous)||substr(out,previous,2)
+      when code < nextCode then piece = phrases[code]
+      when code = nextCode & previous <> '' then piece = previous||left(previous,2)
       otherwise return ''
     end
+    remaining = remaining-length(piece)
+    if remaining < 0 then return ''
     assembler append out,piece
-    if length(out) > 2*limit then return ''
-    if previous > 0 & nextCode < 4096 then do
-      starts[nextCode] = previous
-      sizes[nextCode] = start-previous+2
+    if remaining = 0 then return out
+    if previous <> '' & nextCode < 4096 then do
+      phrases[nextCode] = previous||left(piece,2)
       nextCode = nextCode+1
       if nextCode = 2**width-1 & width < 12 then width = width+1
     end
-    previous = start
+    previous = piece
   end
   return left(out,2*limit,'0')
 

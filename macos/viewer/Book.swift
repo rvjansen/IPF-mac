@@ -5,6 +5,12 @@ import PDFKit
 // UTF-8 page into value types suitable for SwiftUI.
 final class Book {
     let handle: OpaquePointer?
+    // Topic views and sidebar thumbnails share artwork within this book.
+    let bitmapCache: NSCache<NSNumber, CGImage> = {
+        let cache = NSCache<NSNumber, CGImage>()
+        cache.totalCostLimit = 32 << 20
+        return cache
+    }()
     private(set) var nativePDF: PDFDocument?
     let topics: [Topic]
     let title: String
