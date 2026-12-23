@@ -66,6 +66,8 @@ int main(int argc, char **argv) {
     puts("Verified DjVu directory, bookmarks, OCR, JB2, palette, rotation and truncation checks.");
     inf_book *pdf = open_book(argv[1]);
     assert(inf_is_pdf(pdf) && inf_topic_count(pdf) == 2);
+    nav = inf_bookmarks(pdf,&entries);
+    assert(entries==1 && !strcmp(nav[0].title,"Next chapter") && nav[0].level==1 && nav[0].index==1);
     assert(!strcmp(inf_get_page(pdf,0)->text,"First (page) café"));
     assert(!strcmp(inf_get_page(pdf,1)->text,"Second page"));
     assert(!inf_get_page(pdf,1)->drawing);

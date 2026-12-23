@@ -18,6 +18,7 @@ if args[0] > 1 then do
       pages = pages+1
       say 'T1 0 Page '||pages
     end
+    else if left(args[field],1) == 'N' then say args[field]
     else do
       commands = ''
       extracted = textStream(x2c(args[field]),resource,commands)
@@ -89,6 +90,7 @@ seen = .int[]
 stack[1] = tree
 depth = 1
 total = 0
+pageIndex = .int[]
 pagesSeen = 0
 expected = -1
 streams = 0
@@ -116,6 +118,7 @@ do while depth > 0
   if pos('/Page',node) = 0 then return 1
   pagesSeen = pagesSeen+1
   if pagesSeen > 65535 then return 2
+  pageIndex[id+1] = pagesSeen
   contents = refs(node,'Contents')
   if words(contents) = 1 | words(contents) = 3 then say 'P '||imageResource(b,offsets,node)
   else say 'P skip'
@@ -148,6 +151,44 @@ do while depth > 0
   end
 end
 if pagesSeen = 0 | pagesSeen <> expected then return 1
+/* Follow local explicit destinations in the optional outline. Malformed
+   or cyclic outlines must not prevent text extraction. */
+marks = header(b,offsets,keyNumber(catalog,'Outlines'))
+id = keyNumber(marks,'First')
+depth = 1
+visited = .int[]
+do entry = 1 to 8192
+  if id <= 0 | id >= offsets[0] then leave
+  if id < visited[0] then do
+    if visited[id+1] = 1 then leave
+  end
+  visited[id+1] = 1
+  outlineItem = header(b,offsets,id)
+  dest = refs(outlineItem,'Dest')
+  if word(dest,3) == 'R' then do
+    target = number(word(dest,1))
+    at = pos('/Title',outlineItem)
+    if target > 0 & target < pageIndex[0] & at > 0 then do
+      value = strip(substr(outlineItem,at+6),'L')
+      if pageIndex[target+1] > 0 & left(value,1) == '(' then do
+        cursorTitle = 2
+        label = literal(value,cursorTitle)
+        if length(label) > 0 & length(label) <= 1024 & pos(d2c(0),label) = 0 then
+          say 'N'||depth pageIndex[target+1] c2x(label)
+      end
+    end
+  end
+  stack[depth] = keyNumber(outlineItem,'Next')
+  id = keyNumber(outlineItem,'First')
+  if id > 0 & depth < 64 then depth = depth+1
+  else do
+    do while depth > 1
+      if stack[depth] > 0 then leave
+      depth = depth-1
+    end
+    id = stack[depth]
+  end
+end
 return 0
 
 number: procedure = .int

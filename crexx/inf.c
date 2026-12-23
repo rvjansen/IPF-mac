@@ -413,7 +413,7 @@ static int parse_layout(inf_book *b) {
             page->title = s+n+1;
             block = NULL;
         } else if (!page) return INF_INVALID;
-        else if (tag == 'N' && b->djvu) {
+        else if (tag == 'N' && (b->djvu || b->pdf)) {
             int level,number,n;
             if (sscanf(s,"%d %d %n",&level,&number,&n)!=2 || number<1 ||
                 (size_t)number>b->total || !decode_text(s+n)) return INF_INVALID;
@@ -535,7 +535,7 @@ static int pdf_fields(inf_book *b, fields *a) {
         *end = 0;
         size_t offset, size;
         int flate;
-        if (*p == 'P') push(a,strdup(p));
+        if (*p == 'P' || *p == 'N') push(a,strdup(p));
         else if (sscanf(p,"S %zu %zu %d",&offset,&size,&flate)==3)
             rc = pdf_stream(b->source,a,offset,size,flate);
         else rc = INF_INVALID;
