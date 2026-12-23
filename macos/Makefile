@@ -43,12 +43,13 @@ SWIFT = MACOSX_DEPLOYMENT_TARGET=13.0 /usr/bin/swiftc -module-cache-path build/m
 VIEWER = crxview
 IPFC_DATA = $(wildcard helper/*.nls helper/enti*.txt)
 include ../crexx/forge.mk
+PAGE_VIEWS = viewer/Book.swift viewer/Bitmap.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Page.swift viewer/Thumbnails.swift
 VIEWER_FLAGS = -import-objc-header ../crexx/inf.h build/libinf.a $(RUNTIME)
 APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
 viewer: build/bin/rxipfc build/libinf.a ../README.ipf $(IPFC_DATA)
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources/share/ipfc"
-	$(SWIFT) $(VIEWER_FLAGS) -O viewer/Book.swift viewer/Bitmap.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift viewer/DjVuPage.swift viewer/Page.swift viewer/Reader.swift -o "$(APP)/MacOS/$(VIEWER)"
+	$(SWIFT) $(VIEWER_FLAGS) -O $(PAGE_VIEWS) viewer/PDFGraphics.swift viewer/Reader.swift -o "$(APP)/MacOS/$(VIEWER)"
 	cp viewer/Info.plist "$(APP)/"
 	plutil -insert CFBundleDocumentTypes.1 -json '{"CFBundleTypeName":"IBM BookManager","CFBundleTypeRole":"Viewer","CFBundleTypeExtensions":["boo"]}' "$(APP)/Info.plist"
 	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"
@@ -89,11 +90,11 @@ build/boo-check: viewer/Book.swift viewer/Bitmap.swift test/CheckBookManager.swi
 .PHONY: pdf-check
 pdf-check: build/libinf.a
 	python3 ../crexx/pdf_fixture.py build
-	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/PDFGraphics.swift viewer/PDFPageView.swift test/CheckPDF.swift -o build/check-pdf
+	$(SWIFT) $(VIEWER_FLAGS) $(PAGE_VIEWS) viewer/PDFGraphics.swift test/CheckPDF.swift -o build/check-pdf
 	build/check-pdf build/pages.pdf build/vector.pdf build/xref.pdf doc/Information_Presentation_Facility_Guide_and_Reference_199203.pdf
 
 .PHONY: djvu-check
 djvu-check: build/libinf.a
 	python3 ../crexx/djvu_fixture.py build
-	$(SWIFT) $(VIEWER_FLAGS) viewer/Book.swift viewer/PDFPageView.swift viewer/DjVuPage.swift test/CheckDjVu.swift -o build/check-djvu
+	$(SWIFT) $(VIEWER_FLAGS) $(PAGE_VIEWS) test/CheckDjVu.swift -o build/check-djvu
 	build/check-djvu build/single.djv build/bundle.djvu

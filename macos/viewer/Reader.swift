@@ -41,6 +41,10 @@ final class Session: ObservableObject {
     var chapters = Chapters()
     @Published var collapsed = Set<Int>()
 
+    @Published var showThumbnails = false
+    var thumbnails = ThumbnailLoader(pdfURL: nil)
+    var showingContents: Bool { query.isEmpty && !showThumbnails }
+
     var usesOutline: Bool { pdf != nil || book?.isDjVu == true }
 
     func navigate(to i: Int, turning: Bool = false) {
@@ -65,13 +69,15 @@ final class Session: ObservableObject {
     @Published var selectedRow: Int?
 
     var sidebarSelection: Int? {
-        get { query.isEmpty ? selectedRow : selection }
+        get { showingContents ? selectedRow : selection }
         set {
             guard let row = newValue else { return }
-            if query.isEmpty {
+            if showingContents {
                 guard contents.indices.contains(row) else { return }
                 selectedRow = row
                 selection = contents[row].index
+            } else if query.isEmpty {
+                navigate(to: row)
             } else {
                 selection = row
             }
@@ -344,7 +350,9 @@ struct Library: View {
         if newBook.isDjVu { session.size = 16 }
         session.showOCR = false
         session.pdf = pdf
-        session.contents = pdf?.contentsRows() ?? newBook.contents
+        session.contents = newBook.sidebarContents(pdf: pdf)
+        session.thumbnails = ThumbnailLoader(pdfURL: pdf == nil ? nil : url)
+        session.showThumbnails = session.contents.isEmpty
         session.chapters = Chapters(levels: session.contents.map(\.level))
         session.collapsed = session.chapters.branches
         session.history = []
@@ -468,6 +476,16 @@ struct Library: View {
                         session.searching = false
                     } catch { return }
                 }
+                if session.query.isEmpty && !session.contents.isEmpty {
+                    Picker("Sidebar", selection: $session.showThumbnails) {
+                        Text("Contents").tag(false)
+                        Text("Thumbnails").tag(true)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 6)
+                }
                 ScrollViewReader { proxy in
                     List(selection: $session.sidebarSelection) {
                         if session.searching {
@@ -475,15 +493,25 @@ struct Library: View {
                         } else if !session.query.isEmpty && session.hits.isEmpty {
                             Text("No matching topics").foregroundStyle(.secondary)
                         } else if let book = session.book {
-                            if session.query.isEmpty && session.contents.isEmpty {
-                                Text("No bookmarks in this PDF").foregroundStyle(.secondary)
-                            }
-                            Section(session.query.isEmpty ? "Contents" : "Search results") {
-                                ForEach(matches, id: \.self) { i in
-                                    topicRow(session.query.isEmpty ? session.contents[i] : book.topics[i], i).tag(i).id(i)
+                            if session.query.isEmpty && session.showThumbnails {
+                                ForEach(book.topics.indices, id: \.self) { i in
+                                    ThumbnailRow(book: book, index: i, loader: session.thumbnails, dark: darkPDF)
+                                        .tag(i).id(i)
+                                }
+                            } else {
+                                Section {
+                                    ForEach(matches, id: \.self) { i in
+                                        topicRow(session.query.isEmpty ? session.contents[i] : book.topics[i], i).tag(i).id(i)
+                                    }
+                                } header: {
+                                    if !session.query.isEmpty { Text("Search results") }
                                 }
                             }
                         }
+                    }
+                    .id(session.book.map(ObjectIdentifier.init))
+                    .onValueChange(of: session.showThumbnails) { _ in
+                        if let row = session.sidebarSelection { proxy.scrollTo(row) }
                     }
                     .onValueChange(of: session.sidebarSelection) { index in
                         if let index { proxy.scrollTo(index) }
@@ -491,16 +519,22 @@ struct Library: View {
                     .onValueChange(of: session.query) { query in
                         if query.isEmpty, let i = session.selection {
                             session.navigate(to: i)
-                            if let row = session.selectedRow { DispatchQueue.main.async { proxy.scrollTo(row) } }
+                            if let row = session.sidebarSelection { DispatchQueue.main.async { proxy.scrollTo(row) } }
                         }
                     }
                 }
                 Divider()
                 HStack {
-                    Text("\(matches.count) \(session.query.isEmpty ? "visible" : "matches")")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Group {
+                        if session.query.isEmpty && session.showThumbnails {
+                            let count = session.book?.topics.count ?? 0
+                            Text(count == 1 ? "1 page" : "\(count) pages")
+                        } else {
+                            Text("\(matches.count) \(session.query.isEmpty ? "visible" : "matches")")
+                        }
+                    }.font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    if session.query.isEmpty && !session.chapters.branches.isEmpty {
+                    if session.showingContents && !session.chapters.branches.isEmpty {
                         Button("Expand all") { session.collapsed.removeAll() }
                         Button("Collapse all") {
                             if let row = session.selectedRow, let parent = session.chapters.ancestors[row].first {

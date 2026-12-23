@@ -40,6 +40,11 @@ import Foundation
         for path in CommandLine.arguments.dropFirst() {
             let book = try Book(url: URL(fileURLWithPath: path))
             precondition(book.isDjVu && !book.isPDF)
+            let sidebar = book.sidebarContents(pdf: nil)
+            precondition(sidebar.map(\.index) == (path.hasSuffix("bundle.djvu") ? [0, 1] : []))
+            let loader = ThumbnailLoader(pdfURL: nil)
+            let preview = await loader.image(for: book, index: 0)
+            precondition(preview != nil && preview!.width <= 240 && preview!.height <= 312)
             let rows = book.contents
             precondition(rows.allSatisfy { book.topics.indices.contains($0.index) })
             if path.hasSuffix("bundle.djvu") {

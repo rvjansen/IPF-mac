@@ -7,6 +7,13 @@ or `make check` for the regression suite.
 `make install` installs the command-line tools under PREFIX (default /usr/local).
 `make package` produces a tar archive of the tools.
 
+## Sidebar
+
+Choose **Contents** to browse the chapter tree or **Thumbnails** to jump
+to a page by its preview. PDFs and DjVu files without bookmarks open directly
+in Thumbnails. Search temporarily replaces either view with matching pages.
+Clear the search to return to the same sidebar view.
+
 ## DjVu
 
 Open a `.djvu` or `.djv` file to read its JB2 foreground. Use the text

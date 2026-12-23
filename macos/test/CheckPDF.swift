@@ -44,6 +44,15 @@ import Metal
             let book = try Book(url: url)
             guard let doc = GraphicsDocument.open(url, book: book) else { throw Book.Failure.malformed }
             precondition(book.isPDF && doc.pageCount == book.topics.count)
+            if url.lastPathComponent == "pages.pdf" {
+                precondition(book.sidebarContents(pdf: doc).map(\.index) == [1])
+                let unmarked = PDFDocument()
+                unmarked.insert(PDFPage(), at: 0)
+                precondition(book.sidebarContents(pdf: unmarked).isEmpty)
+                let loader = ThumbnailLoader(pdfURL: url)
+                let image = await loader.image(for: book, index: 0)
+                precondition(image != nil && image!.width < image!.height)
+            }
             let vector = url.lastPathComponent == "vector.pdf"
             checkDark(doc, index: vector || doc.pageCount > 300 ? doc.pageCount / 2 : 0, vector: vector)
             let markdown = String(decoding: try await book.markdown(), as: UTF8.self)
