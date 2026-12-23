@@ -116,6 +116,8 @@ import Foundation
             case "pos2.inf":
                 precondition(pages[0].contains("paragraph, with punctuation"))
             case "pos3.inf":
+                let parts = try book.topics.flatMap { try book.blocks($0) }
+                precondition(parts.allSatisfy { !$0.imageFit })
                 precondition(widths == [24, 260, 385, 609, 643])
                 precondition(destinations == [1, 1])
                 let hits = try await book.search("example of artwork")
@@ -127,6 +129,8 @@ import Foundation
                 precondition(parts[1].text.contains("                 second line"))
                 precondition(parts[2].text == "Text after the table.")
             case "README.inf":
+                let artwork = try book.blocks(book.topics[1]).filter { $0.image != nil }
+                precondition(artwork.count == 1 && artwork[0].imageFit && widths == [1880])
                 precondition(book.title == "crxview" && pages[0].contains("Command+O"))
                 precondition(destinations.contains(1) && pages.last!.contains("Offset relative"))
                 precondition(pages.contains { $0.contains("make engine-check") })

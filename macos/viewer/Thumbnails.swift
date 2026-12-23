@@ -58,8 +58,10 @@ actor ThumbnailLoader {
         for block in blocks {
             guard top > 36, !Task.isCancelled else { break }
             if let offset = block.image, let image = try? book.bitmap(at: offset) {
-                let height = CGFloat(image.height)
-                canvas.draw(image, in: CGRect(x: 36, y: top - height, width: CGFloat(image.width), height: height))
+                let width = CGFloat(image.width)
+                let scale = block.imageFit ? min(1, 528 / width) : 1
+                let height = CGFloat(image.height) * scale
+                canvas.draw(image, in: CGRect(x: 36, y: top - height, width: width * scale, height: height))
                 top -= height + 18
             } else {
                 let text = String(block.text.prefix(4096))

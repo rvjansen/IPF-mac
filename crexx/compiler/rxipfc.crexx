@@ -545,6 +545,7 @@ do ln = 1 to linesrc[0]
         artAlign = '00'
         if attribute(tag,'align') <> '' then artAlign = alignment(tag)
         if wordpos('runin',tag) > 0 then artAlign = '10'
+        if wordpos('fit',tag) > 0 then artAlign = d2x(x2d(artAlign)+8,2)
         before = 'FF070E'||artAlign||le32(artOffset)
       end
       when kind == 'ctrldef' | kind == 'ectrldef' then iterate
@@ -1110,7 +1111,7 @@ readable: procedure = .int
 resolveFile: procedure = .string
   arg source = .string, name = .string, environment = .string
   if readable(name) then return name
-  relative = left(source,lastpos('/',source))||name
+  relative = left(source,max(lastpos('/',source),lastpos('\',source)))||name
   if readable(relative) then return relative
   paths = getenv(environment)||':'
   do while paths <> ''

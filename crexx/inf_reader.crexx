@@ -126,10 +126,10 @@ do ci = 0 to cells-1
         when k = 12 then say -10
         when k = 14 then do
           if size < 7 then return 1
-          say (-11) u32(h,p+3)
+          say imageOp(octet(h,p+2)) u32(h,p+3)
         end
         when k = 15 & size >= 8 then do
-          if octet(h,p+2) = 0 then say (-11) u32(h,p+4)
+          if octet(h,p+2) = 0 then say imageOp(octet(h,p+3)) u32(h,p+4)
         end
         otherwise nop
       end
@@ -139,6 +139,12 @@ do ci = 0 to cells-1
   say 0
 end
 return 0
+
+/* The FIT bit belongs to each occurrence, not the shared bitmap. */
+imageOp: procedure = .int
+  arg flags = .int
+  if flags % 16 >= 8 then return -12
+  return -11
 
 octet: procedure = .int
   arg h = .binary, pos = .int

@@ -47,7 +47,7 @@ PAGE_VIEWS = viewer/PageSwipe.swift viewer/Book.swift viewer/Bitmap.swift viewer
 VIEWER_FLAGS = -import-objc-header ../crexx/inf.h build/libinf.a $(RUNTIME)
 APP = build/$(VIEWER).app/Contents
 .PHONY: viewer viewer-check
-viewer: build/bin/rxipfc build/libinf.a ../README.ipf $(IPFC_DATA)
+viewer: build/bin/rxipfc build/libinf.a ../README.ipf viewer/Reader.bmp $(IPFC_DATA)
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources/share/ipfc"
 	$(SWIFT) $(VIEWER_FLAGS) -O $(PAGE_VIEWS) viewer/PDFGraphics.swift viewer/Reader.swift -o "$(APP)/MacOS/$(VIEWER)"
 	cp viewer/Info.plist "$(APP)/"

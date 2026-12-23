@@ -65,7 +65,7 @@ do t = 1 to topics
   /* A final synthetic flush closes the last block of each topic. */
   do j = 3 to words(descriptor)+1
     spacing = 1
-    events = '-12 '
+    events = '-13 '
     if j <= words(descriptor) then events = a[cellBase+word(descriptor,j)]
     p = 1
     do while p <= length(events)
@@ -77,7 +77,7 @@ do t = 1 to topics
       op = substr(events,p,q-p)
       p = q+1
       operand = 0
-      if op = -7 | op = -8 | op = -11 then do
+      if op = -7 | op = -8 | op = -11 | op = -12 then do
         q = pos(' ',events,p)
         operand = substr(events,p,q-p)
         p = q+1
@@ -136,7 +136,7 @@ do t = 1 to topics
           end
           if op = -9 then fixed = 1
           if op = -10 then fixed = 0
-          if op = -11 then say 'M'||operand
+          if op = -11 | op = -12 then say 'M'||operand||' '||(op = -12)
           pending = 0
           text = ''
           count = 0

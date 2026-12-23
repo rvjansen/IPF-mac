@@ -99,7 +99,11 @@ do i = 1 to count
         say ':link reftype=hd auto '||destination[target]||'.'
       end
       when kind == 'M' then do
-        if word(record,3) == '1' then say ":artwork name='image-"||word(record,2)||".bmp'."
+        if word(record,3) == '1' then do
+          fit = ''
+          if word(record,4) == '1' then fit = ' fit'
+          say ":artwork name='image-"||word(record,2)||".bmp'"||fit||'.'
+        end
         else do
           say ':p.[Image unavailable]'
           if word(record,3) == '0' then do

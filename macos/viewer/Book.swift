@@ -88,6 +88,7 @@ final class Book {
         let fixed: Bool
         let links: [Link]
         let image: Int?
+        let imageFit: Bool
         var fonts = [FontSpan]()
         var reflow = false
     }
@@ -151,7 +152,9 @@ final class Book {
                 }
             }
             return Block(text: String(cString: part.text), fixed: part.fixed != 0, links: links,
-                         image: part.image < 0 ? nil : Int(part.image), fonts: fonts, reflow: part.reflow != 0)
+                         image: part.image < 0 ? nil : Int(part.image),
+                         imageFit: part.image >= 0 && part.image_fit != 0,
+                         fonts: fonts, reflow: part.image < 0 && part.reflow != 0)
         }
     }
 

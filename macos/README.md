@@ -144,6 +144,12 @@ label appears beside the page number when available. Export IPF and
 Monospaced Text are disabled for PDFs.
 
 The viewer displays raw and LZW-compressed OS/2 core bitmaps at 1, 4, 8
-and 24 bits per pixel. Wide images scroll horizontally. Image-map hotspots,
+and 24 bits per pixel. Wide images scroll horizontally by default. To fit a screenshot
+to the reading width, save it as an uncompressed 24-bit BMP and use
+`:artwork name='screenshot.bmp' fit.` in your IPF source. Click the fitted
+image to see it at full size, then click again to fit it. Export IPF
+preserves the flag and the original bitmap pixels.
+
+Image-map hotspots,
 external book links, executable actions and Windows installer INF files
 are unsupported.

@@ -329,6 +329,7 @@ Bitmap decoding and export read from it on demand.
   Font spans retain the original code and include a bit mask of traits.
 - `inf_search` returns one UTF-8 line per hit with a decimal topic index,
   a space and an excerpt. Search folds case and common Latin accents.
+  For image blocks, `image_fit` indicates whether to fit the artwork to the reading width.
   `inf_bitmap` returns a complete OS/2 BMP from [bitmap.crexx](crexx/bitmap.crexx).
   Release both results with `free`.
 - `inf_recover` exports INF or HLP into a new directory. A nonzero
@@ -368,6 +369,7 @@ the compatibility API and index text.
 | -8 | Automatic link | Zero-based topic ID |
 | -9 / -10 | Begin / end fixed-width text | |
 | -11 | Image | Offset relative to image section |
+| -12 | Fitted image | Offset relative to image section |
 
 Status 1 indicates invalid or unreadable data, 2 a resource limit
 (including eight million tokens per book), 3 a runtime failure and 4 a

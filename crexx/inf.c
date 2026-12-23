@@ -228,8 +228,8 @@ static int index_book(inf_book *b) {
         b->cells[i] = p;
         while (p < b->count && r[p]) {
             int64_t op = r[p++];
-            if (op < -11 || op > r[4]) return INF_INVALID;
-            if (op == -7 || op == -8 || op == -11) p++;
+            if (op < -12 || op > r[4]) return INF_INVALID;
+            if (op == -7 || op == -8 || op == -11 || op == -12) p++;
         }
         if (p >= b->count) return INF_INVALID;
         p++;
@@ -438,8 +438,11 @@ static int parse_layout(inf_book *b) {
             page->blocks = blocks;
             block = &blocks[page->block_count++];
             *block = (inf_block){.image=-1,.text=""};
-            if (tag == 'M') block->image = strtoll(s,NULL,10);
-            else {
+            if (tag == 'M') {
+                char *fit;
+                block->image = strtoll(s,&fit,10);
+                block->image_fit = !strcmp(fit," 1");
+            } else {
                 if (strlen(s)<4 || s[1]!=' ' || s[3]!=' ') return INF_INVALID;
                 block->fixed = s[0]=='1';
                 block->reflow = s[2]=='1';
@@ -749,7 +752,7 @@ char *inf_project_data(const inf_book *b,image_writer write_image,void *context,
                 int state;
                 rc = write_image(b,context,part->image,&state);
                 if (rc) goto done;
-                field(&a,"M %u %d",(unsigned)part->image,state);
+                field(&a,"M %u %d %d",(unsigned)part->image,state,part->image_fit);
                 continue;
             }
             field(&a,"B %d",part->fixed);

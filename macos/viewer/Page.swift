@@ -90,7 +90,11 @@ struct Page: View {
                     ForEach(blocks.indices, id: \.self) { i in
                         let block = blocks[i]
                         if let offset = block.image {
-                            EmbeddedImage(book: book, offset: offset)
+                            if block.imageFit {
+                                FittedArtwork(book: book, offset: offset)
+                            } else {
+                                EmbeddedImage(book: book, offset: offset)
+                            }
                         } else if block.fixed {
                             ScrollView(.horizontal) {
                                 Text(styled(block))
@@ -134,6 +138,56 @@ struct EmbeddedImage: View {
         } else {
             Label("Image unavailable", systemImage: "photo")
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+// Large screenshots can take longer to decode than the rest of the topic.
+// Keep the original pixels across window resizes and full-size toggles.
+private struct FittedArtwork: View {
+    let book: Book
+    let offset: Int
+    @State private var bitmap: CGImage?
+    @State private var failed = false
+    @State private var fullSize = false
+
+    private var action: String {
+        fullSize ? "Fit image to page width" : "Show image at full size"
+    }
+
+    var body: some View {
+        if let bitmap {
+            let image = Image(decorative: bitmap, scale: 1)
+            if fullSize {
+                ScrollView(.horizontal) {
+                    Button { fullSize = false } label: {
+                        image.interpolation(.none).fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(action)
+                    .help(action)
+                }
+            } else {
+                Button { fullSize = true } label: {
+                    image.resizable().interpolation(.high).scaledToFit()
+                        .frame(maxWidth: CGFloat(bitmap.width))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(action)
+                .help(action)
+            }
+        } else if failed {
+            Label("Image unavailable", systemImage: "photo")
+        } else {
+            ProgressView("Loading image…")
+                .task {
+                    let result = await Task.detached { [book, offset] in
+                        try? book.bitmap(at: offset)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    bitmap = result
+                    failed = result == nil
+                }
         }
     }
 }

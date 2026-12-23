@@ -21,7 +21,11 @@ typedef struct {
 } inf_span;
 typedef struct {
     const char *text;
-    int fixed, reflow;
+    int fixed;
+    union {
+        int reflow;    /* text */
+        int image_fit; /* artwork, scale to the available width */
+    };
     int64_t image; /* -1 for text */
     size_t span_count;
     const inf_span *spans;

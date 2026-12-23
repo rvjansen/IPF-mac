@@ -4,6 +4,7 @@
 :p.Press Command&plus.O or click the folder to open an OS/2 INF or HLP file, an IBM BookManager book, a PDF or a DjVu scan.
 :p.Use the sidebar to select a topic. Click the plus beside a chapter to reveal its contents. Press Command&plus.F to search the whole book, including folded chapters. Press Return to open the first match.
 :p.Use the right or down arrow to advance and the left or up arrow to go back one page. Page Down and Page Up work too. Click the curved arrow to return after following a link.
+:p.:link reftype=hd res=12.See the macOS viewer:elink. Click the screenshot to see it at full size.
 :p.:hp2.Reading and exporting:ehp2.
 :p.:link reftype=hd res=2.OS/2 books and IBM BookManager:elink.
 :p.:link reftype=hd res=3.PDF and DjVu scans:elink.
@@ -13,6 +14,8 @@
 :p.:link reftype=hd res=7.Compile a book with rxipfc:elink.
 :p.:link reftype=hd res=8.Build the viewer and portable tools:elink.
 :p.:link reftype=hd res=10.Use the native reader API:elink.
+:h2 res=12.The macOS viewer
+:artwork name='macos/viewer/Reader.bmp' fit.
 :h1 res=2.OS/2 books and IBM BookManager
 :p.Click an underlined reference or footnote to follow it. Adjust the text size with the toolbar buttons. Examples, diagrams and tables use a fixed-width font and scroll horizontally. Choose Monospaced Text to preserve line breaks across the topic.
 :p.The BookManager reader supports .boo books in version 1.2 with single-byte CP500 dictionaries. It reflows prose, interprets common font controls and follows contents, menu, index and in-text references.
@@ -65,6 +68,10 @@ macos/build/bin/inf2ipf manual.inf manual.recovered
 make rxipfc
 macos/build/bin/rxipfc crexx/compiler/test/hello.ipf macos/build/hello.inf
 macos/build/bin/rxipfc --utf8 README.ipf macos/build/README.inf
+:exmp.
+:p.To include a screenshot, save it as an uncompressed 24-bit BMP. Add fit to scale it to the reading width. Click the image in crxview to see it at full size and click again to fit it to the page.
+:xmp.
+&colon.artwork name='screenshot.bmp' fit.
 :exmp.
 :p.Use separate source and output files. The compiler overwrites the destination on success. A .hlp extension selects help output. The default source encoding is UTF-8 and the default output is CP850.
 :p.The app includes language and entity files for the legacy Open Watcom ipfc. To use them with a separately installed copy, set WIPFC in your shell.
@@ -151,8 +158,8 @@ macos/build/inf-example macos/build/crxview.app/Contents/Resources/README.inf
 :c.Begin / end fixed-width text
 :c.
 :row.
-:c.-11
-:c.Image
+:c.-11 / -12
+:c.Image / fitted image
 :c.Offset relative to image section
 :etable.
 :p.Status 1 indicates invalid or unreadable data, 2 a resource limit, 3 a runtime failure and 4 a project filesystem error.
