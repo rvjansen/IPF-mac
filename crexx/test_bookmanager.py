@@ -7,7 +7,8 @@ import tempfile
 
 
 def field(data):
-    assert len(data) < 240
+    if len(data) >= 240:
+        return pack(">H", 0xF000 + len(data)) + data
     return bytes([len(data)]) + data
 
 
@@ -19,7 +20,13 @@ def book(first, heading):
     # Each dictionary run holds one complete EBCDIC literal. All keys use
     # two bytes, so each text line below consists of just one key.
     words = ["ctitle=Fixture", "cmetadata", heading + "COVER", "ST Book Cover",
-             "   Title", "shEND", "ST End", " Last paragraph", "   Edition"]
+             "   Title", "shEND", "ST End", " Last paragraph", "   Edition",
+             "cz FLOW P 3 3", " . This   is    prose.", "cz OFF TABLE", "   Key      Value",
+             "chdlevel :H0", "cz OFF GRID", " :" + " " * 37 + "Chapter   one",
+             "cz OFF EGRID", "cselect 39 13 COVER",
+             "   First sentence.   Second sentence.", "cz OFF LINES",
+             "    341I First", "   1018I Second", "cz OFF ELINES 0 0",
+             " : Next   line.", "cz OFF XMP", " .   code   example", "cz OFF EXMP"]
     runs = b"".join(field(pack(">H", i) + field(word.encode("cp500")))
                     for i, word in enumerate(words))
     dictionary = page(256, field(b"\0\0\0" + runs))
@@ -27,7 +34,9 @@ def book(first, heading):
     def record(*keys):
         return field(b"".join(field(b"" if key is None else pack(">H", key)) for key in keys))
 
-    records = record(0) + record(1) * (first - 2) + record(2, 3, 4, None, 8) + record(5, 6, 7)
+    records = record(0) + record(1) * (first - 2) + record(2, 3, 4, None, 8)
+    records += record(5, 6, 13, 9, 10, 23, None, 11, 12, None, 14, 17, 15, None, 16,
+                      18, 19, 20, 21, 22, 7, None, 24, 25, 26)
     header = bytearray(4096)
     header[16:20] = " 1.2".encode("cp500")
     for offset, value in [(22, 3), (40, 2), (44, len(words)), (46, 1),
@@ -44,6 +53,14 @@ with tempfile.TemporaryDirectory() as work:
         path.write_bytes(book(first, heading))
         text = subprocess.check_output(command).decode("utf-8")
         assert "Book Cover" in text and "   Title\n\n   Edition" in text, text
+        assert "This is prose. Next line." in text.split("```")[2], text
+        assert "   Key      Value" in text.split("```")[3], text
+        assert "Chapter one" in text and " :" not in text, text
+        sections = text.split("```")
+        assert "First sentence. Second sentence." in sections[4], text
+        assert sections[5] == "\n    341I First\n   1018I Second\n", text
+        assert "Last paragraph" in sections[6], text
+        assert sections[7] == "\n .   code   example\n", text
         assert "End" in text and "Last paragraph" in text and "cmetadata" not in text, text
 
     for invalid in [book(4, "XX"), book(1, "sh")]:

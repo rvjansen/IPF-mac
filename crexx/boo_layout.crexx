@@ -58,6 +58,10 @@ widths = .int[]
 tags = .string[]
 do t = 1 to topics
   say 'T'||level[t] 0 label[t]
+  flow = 0
+  part = 0
+  partGrid = 0
+  literalLines = 0
   cover = upper(lines[first[t]]) == '>SHCOVER'
   pending = 0
   text = ''
@@ -69,6 +73,24 @@ do t = 1 to topics
   do i = first[t] to first[t+1]-1
     line = ''
     if i < first[t+1]-1 then line = substr(lines[i],2)
+    /* LINES is a preformatted listing. Flush both boundaries even when
+       the author did not insert a blank line around it. */
+    if left(line,7) == 'cz OFF ' then do
+      directive = word(line,3)
+      if wordpos(directive,'LINES ELINES XMP EXMP') > 0 then do
+        literalLines = directive == 'LINES' | directive == 'XMP'
+        line = ''
+      end
+    end
+    if line == 'chdlevel :H0' then part = 1
+    if left(line,7) == 'cz OFF ' then partGrid = part & word(line,3) == 'GRID'
+    /* FLOW prose uses extra spaces for justification. Definition lists
+       can still use those spaces to align columns. BREAK is a page hint. */
+    if line == '' | left(line,7) == 'cz OFF ' then flow = 0
+    if left(line,8) == 'cz FLOW ' then do
+      kind = word(line,3)
+      flow = wordpos(kind,'P LI LP H2 H3 H4 H5 H6 XPL URESP SPRESP SYSACT GD NOTE FN') > 0
+    end
     /* Cover rules and text share one column grid and horizontal scroll.
        Keep internal blank lines, but still flush at the topic boundary. */
     if cover & line == '' & i < first[t+1]-1 then do
@@ -81,14 +103,17 @@ do t = 1 to topics
     end
     /* A new block introduces paragraph spacing and a separate horizontal
        scrollbar. Keep box drawing together until a real paragraph break. */
-    if line == '' | (bytes > 4096 & grid = 0) then do
+    if line == '' | (bytes > 4096 & grid = 0 & literalLines = 0) | (literalLines & bytes > 65536) then do
       if text \== '' then do
-        say 'B'||fixed||' '||(prose*(1-fixed)) changestr(nl,text,nl||'>')
-        if spans <> '' then say substr(spans,2)
+        if prose & fixed = 0 then rc = emitProse(text,spans)
+        else do
+          say 'B'||fixed||' 0' changestr(nl,text,nl||'>')
+          if spans <> '' then say substr(spans,2)
+        end
       end
       text = ''
       spans = ''
-      fixed = cover
+      fixed = cover | literalLines
       grid = 0
       prose = 1
       bytes = 0
@@ -147,6 +172,9 @@ do t = 1 to topics
       end
       otherwise iterate
     end
+    /* Part introductions occupy the right column of a print grid. */
+    rightColumn = partGrid & left(line,1) == ' ' & length(row) > 39 & length(row) <= 256
+    if rightColumn then rightColumn = pos(substr(row,2,1),' :!.|') > 0 & strip(substr(row,3,37)) == ''
     if text \== '' then do
       text = text||nl
       bytes = bytes+1
@@ -166,7 +194,23 @@ do t = 1 to topics
     if left(line,1) \== ' ' | bullet | body == '' then prose = 0
     sizeRow = utfSize(row)
     bytes = bytes+sizeRow
-    if pos(tab,row) > 0 | (bullet = 0 & pos('   ',body) > 0) then fixed = 1
+    if pos(tab,row) > 0 then fixed = 1
+    if flow = 0 & rightColumn = 0 & bullet = 0 & fixed = 0 then do
+      /* Justification can widen a sentence break to three spaces.
+         Keep longer gaps and gaps between fields as column evidence. */
+      gap = pos('   ',body)
+      do while gap > 0
+        if gap = 1 | substr(body,gap+3,1) == ' ' then do
+          fixed = 1
+          leave
+        end
+        if pos(substr(body,gap-1,1),'.?!') = 0 then do
+          fixed = 1
+          leave
+        end
+        gap = pos('   ',body,gap+3)
+      end
+    end
     if example > 0 & example >= ((sizeRow-length(row)+length(body))*3)/4 then fixed = 1
     if sizeRow > length(row) then do
       do j = 1 to length(row)
@@ -183,6 +227,51 @@ do t = 1 to topics
 end
 rc = targets.free()
 return 0
+
+/* Decide on reflow only after the whole block has been classified.
+   Mask revision marks in print column two without shifting source spans. */
+emitProse: procedure = .int
+  arg source = .string, marks = .string
+  nl = d2c(10)
+  source = nl||source
+  do m = 1 to 4
+    source = changestr(nl||' '||substr('.:!|',m,1)||' ',source,nl||'   ')
+  end
+  source = changestr(nl,substr(source,2),' ')
+  clean = space(source)
+  if clean == '' then return 0
+  say 'B0 1' clean
+  if marks == '' then return 0
+
+  /* Span positions count characters, not UTF-8 bytes. Map both ends,
+     keeping the single separator outside the following word's style. */
+  column = .int[]
+  column[1] = 0
+  used = 0
+  gap = 0
+  do col = 1 to length(source)
+    if substr(source,col,1) == ' ' then gap = used > 0
+    else do
+      used = used+gap
+      column[col] = used
+      used = used+1
+      gap = 0
+    end
+    column[col+1] = used
+  end
+  marks = marks||nl
+  at = 2
+  do while at < length(marks)
+    stop = pos(nl,marks,at)
+    mark = substr(marks,at,stop-at)
+    fields = words(mark)
+    begin = word(mark,fields-1)+1
+    last = begin+word(mark,fields)
+    width = column[last]-column[begin]
+    if width > 0 then say subword(mark,1,fields-2) column[begin] width
+    at = stop+1
+  end
+  return 0
 
 utfSize: procedure = .int
   arg row = .string
