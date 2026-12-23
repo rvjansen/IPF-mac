@@ -13,7 +13,40 @@ struct IPadReader: App {
 private final class Document {
     let book: Book
     let pdf: PDFDocument?
+    let contents: [Book.Topic]
+    let thumbnails: ThumbnailLoader
     private let directory: URL?
+
+    private static func contents(for book: Book, pdf: PDFDocument?) -> [Book.Topic] {
+        if let pdf {
+            guard let root = pdf.outlineRoot else { return [] }
+            var entries = [Book.Topic]()
+            var seen = Set<ObjectIdentifier>()
+            func visit(_ parent: PDFOutline, level: Int) {
+                guard level <= 64, seen.insert(ObjectIdentifier(parent)).inserted else { return }
+                for i in 0..<parent.numberOfChildren {
+                    guard let node = parent.child(at: i) else { continue }
+                    let destination = node.destination ?? (node.action as? PDFActionGoTo)?.destination
+                    if let page = destination?.page {
+                        let index = pdf.index(for: page)
+                        if book.topics.indices.contains(index) {
+                            entries.append(Book.Topic(index: index, title: node.label ?? "Page \(index + 1)",
+                                                      hidden: false, level: level))
+                        }
+                    }
+                    visit(node, level: level + 1)
+                }
+            }
+            visit(root, level: 1)
+            return entries
+        }
+        if book.isDjVu {
+            var count = 0
+            guard let handle = book.handle, inf_bookmarks(handle, &count) != nil, count > 0 else { return [] }
+        }
+        return book.contents.filter { !$0.hidden && book.topics.indices.contains($0.index) }
+    }
+
 
     init(_ url: URL, bundled: Bool) throws {
         let local: URL
@@ -49,6 +82,8 @@ private final class Document {
             book = loaded
             pdf = loaded.isPDF ? loaded.nativePDF ?? PDFDocument(url: local) : nil
             if loaded.isPDF && pdf == nil { throw Book.Failure.unsupportedPDF }
+            contents = Self.contents(for: loaded, pdf: pdf)
+            thumbnails = ThumbnailLoader(pdfURL: loaded.isPDF ? local : nil)
         } catch {
             if let directory { try? FileManager.default.removeItem(at: directory) }
             throw error
@@ -57,6 +92,83 @@ private final class Document {
 
     deinit {
         if let directory { try? FileManager.default.removeItem(at: directory) }
+    }
+}
+
+// Keep PDFKit thumbnail work off the main thread and separate from the live PDFView.
+private actor ThumbnailLoader {
+    private let pdfURL: URL?
+    private var pdf: PDFDocument?
+    private let cache = NSCache<NSNumber, UIImage>()
+
+    init(pdfURL: URL?) {
+        self.pdfURL = pdfURL
+        cache.totalCostLimit = 12 * 1024 * 1024
+    }
+
+    func image(for book: Book, index: Int) async -> UIImage? {
+        let key = NSNumber(value: index)
+        if let image = cache.object(forKey: key) { return image }
+        guard !Task.isCancelled else { return nil }
+        let size = CGSize(width: 240, height: 312)
+        let image: UIImage?
+        if let pdfURL {
+            if pdf == nil { pdf = PDFDocument(url: pdfURL) }
+            image = pdf?.page(at: index)?.thumbnail(of: size, for: .cropBox)
+        } else {
+            guard let scan = await DjVuDecoder.shared.render(book, index), !Task.isCancelled else { return nil }
+            image = UIImage(cgImage: scan).preparingThumbnail(of: size)
+        }
+        if let image, let cg = image.cgImage {
+            cache.setObject(image, forKey: key, cost: cg.bytesPerRow * cg.height)
+        }
+        return image
+    }
+}
+
+private struct ThumbnailRow: View {
+    let document: Document
+    let index: Int
+    let dark: Bool
+    @State private var image: UIImage?
+
+    var body: some View {
+        let book = document.book
+        VStack(spacing: 6) {
+            if document.pdf != nil || book.isDjVu {
+                Group {
+                    if let image {
+                        Image(uiImage: image).resizable().scaledToFit().nightPaper(dark)
+                    } else {
+                        Image(systemName: "doc").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 120, height: 156)
+                .task {
+                    // Skip expensive decodes for rows that scroll past quickly.
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard !Task.isCancelled else { return }
+                    image = await document.thumbnails.image(for: book, index: index)
+                }
+            } else {
+                Page(book: book, index: index, size: 17, mono: false, query: "")
+                    .frame(width: 600, height: 780)
+                    .background(Color(uiColor: .systemBackground))
+                    .environment(\.colorScheme, dark ? .dark : .light)
+                    .scaleEffect(0.2)
+                    .frame(width: 120, height: 156)
+                    .clipped()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            Text("Page \(index + 1)").font(.caption.monospacedDigit())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Page \(index + 1)")
+        .accessibilityIdentifier("thumbnail-\(index)")
     }
 }
 
@@ -79,11 +191,16 @@ private struct PDFPage: UIViewRepresentable {
     }
 }
 
-// Observe swipes without putting a touch-catching overlay above links or PDFKit.
-private struct PageSwipes: UIViewRepresentable {
+// Keep swipe recognition separate so vertical turns can respect scroll boundaries.
+private struct TurningPage<Content: View>: UIViewControllerRepresentable {
+    let index: Int
+    let scheme: ColorScheme
+    let curls: Bool
     let turn: (Int) -> Void
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    final class Region: UIView, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var turn: ((Int) -> Void)?
         private lazy var swipes = [UISwipeGestureRecognizer.Direction.left, .right, .up, .down].map { direction in
             let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
@@ -93,16 +210,34 @@ private struct PageSwipes: UIViewRepresentable {
             return swipe
         }
 
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            for swipe in swipes {
-                swipe.view?.removeGestureRecognizer(swipe)
-                window?.addGestureRecognizer(swipe)
-            }
+        func install(on view: UIView) {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+            tap.delegate = self
+            tap.cancelsTouchesInView = false
+            view.addGestureRecognizer(tap)
+            for swipe in swipes { view.addGestureRecognizer(swipe) }
+        }
+
+        @objc private func tapped(_ tap: UITapGestureRecognizer) {
+            guard let view = tap.view else { return }
+            turn?(tap.location(in: view).x < view.bounds.midX ? -1 : 1)
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard bounds.contains(touch.location(in: self)), touch.type == .direct else { return false }
+            guard touch.type == .direct || touch.type == .pencil else { return false }
+            if gesture is UITapGestureRecognizer {
+                var view = touch.view
+                while let current = view, current !== gesture.view {
+                    if current is UIControl { return false }
+                    if let pdf = current as? PDFView {
+                        let point = touch.location(in: pdf)
+                        if let page = pdf.page(for: point, nearest: false),
+                           page.annotation(at: pdf.convert(point, to: page)) != nil { return false }
+                    }
+                    view = current.superview
+                }
+                return true
+            }
             guard let swipe = gesture as? UISwipeGestureRecognizer else { return false }
             // Check at touch-down so scrolling to an edge never also turns the page.
             var view = touch.view
@@ -135,26 +270,7 @@ private struct PageSwipes: UIViewRepresentable {
         @objc private func swiped(_ swipe: UISwipeGestureRecognizer) {
             turn?(swipe.direction == .left || swipe.direction == .up ? 1 : -1)
         }
-    }
 
-    func makeUIView(context: Context) -> Region {
-        let region = Region()
-        region.isUserInteractionEnabled = false
-        return region
-    }
-
-    func updateUIView(_ region: Region, context: Context) { region.turn = turn }
-}
-
-// Keep swipe recognition separate so vertical turns can respect scroll boundaries.
-private struct TurningPage<Content: View>: UIViewControllerRepresentable {
-    let index: Int
-    let scheme: ColorScheme
-    let curls: Bool
-    @ViewBuilder let content: () -> Content
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    final class Coordinator {
         var index: Int?
         var turning = false
         var pending: TurningPage?
@@ -163,10 +279,13 @@ private struct TurningPage<Content: View>: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
-        UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal)
+        let controller = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal)
+        context.coordinator.install(on: controller.view)
+        return controller
     }
 
     func updateUIViewController(_ controller: UIPageViewController, context: Context) {
+        context.coordinator.turn = turn
         display(in: controller, state: context.coordinator)
     }
 
@@ -174,19 +293,34 @@ private struct TurningPage<Content: View>: UIViewControllerRepresentable {
         // UIKit cannot start a second curl before the first one finishes.
         guard !state.turning else { state.pending = self; return }
         let previous = state.index
-        let page = content().environment(\.colorScheme, scheme)
-        if previous == index, let host = controller.viewControllers?.first as? UIHostingController<AnyView> {
+        // Keep the curl snapshots and the exposed area behind them opaque.
+        controller.overrideUserInterfaceStyle = scheme == .light ? .light : .dark
+        controller.view.backgroundColor = .systemBackground
+        let page = content().background(Color(uiColor: .systemBackground)).environment(\.colorScheme, scheme)
+        let dark = scheme == .dark
+        if previous == index, controller.isDoubleSided == dark,
+           let host = controller.viewControllers?.first as? UIHostingController<AnyView> {
             host.overrideUserInterfaceStyle = scheme == .light ? .light : .dark
             host.rootView = AnyView(page)
             return
         }
         let host = UIHostingController(rootView: AnyView(page))
         host.overrideUserInterfaceStyle = scheme == .light ? .light : .dark
+        host.view.backgroundColor = .systemBackground
+        host.view.isOpaque = true
         let delta = index - (previous ?? index)
         state.index = index
         let animate = abs(delta) == 1 && curls && !reduceMotion && controller.view.window != nil
         state.turning = animate
-        controller.setViewControllers([host], direction: delta < 0 ? .reverse : .forward,
+        // UIKit's translucent white reverse flashes across dark documents.
+        controller.isDoubleSided = dark
+        var sheets: [UIViewController] = [host]
+        if dark && animate {
+            let reverse = UIViewController()
+            reverse.view.backgroundColor = UIColor(white: 0.16, alpha: 1)
+            sheets.append(reverse)
+        }
+        controller.setViewControllers(sheets, direction: delta < 0 ? .reverse : .forward,
                                       animated: animate) { [weak controller] _ in
             state.turning = false
             let pending = state.pending
@@ -227,6 +361,7 @@ struct Reader: View {
     @AppStorage("pdfSpreads") private var pdfSpreads = true
     @AppStorage("djvuSpreads") private var djvuSpreads = true
     @AppStorage("openDjVuOnPageTwo") private var openDjVuOnPageTwo = false
+    @State private var showThumbnails = false
     @State private var separateCover = false
     @AppStorage("booSpreads") private var booSpreads = true
     @AppStorage("pageCurl") private var curls = true
@@ -305,22 +440,51 @@ struct Reader: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $navigation.selection) {
-                if query.isEmpty {
-                    ForEach(book?.contents ?? [], id: \.index) { topic in
-                        if !topic.hidden {
-                            Text(topic.title)
-                                .padding(.leading, CGFloat(max(0, topic.level - 1)) * 14)
-                                .tag(topic.index)
+            ScrollViewReader { proxy in
+                List(selection: $navigation.selection) {
+                    if query.isEmpty, let document {
+                        if showThumbnails {
+                            ForEach(document.book.topics.indices, id: \.self) { index in
+                                ThumbnailRow(document: document, index: index,
+                                             dark: appearance != .lightPages && scheme == .dark)
+                                    .tag(index)
+                                    .id(index)
+                            }
+                        } else {
+                            // Different outline entries may point to the same page.
+                            ForEach(document.contents.indices, id: \.self) { row in
+                                let topic = document.contents[row]
+                                Text(topic.title)
+                                    .padding(.leading, CGFloat(max(0, topic.level - 1)) * 14)
+                                    .tag(topic.index)
+                            }
+                        }
+                    } else if let book {
+                        ForEach(hits, id: \.index) { hit in
+                            VStack(alignment: .leading) {
+                                Text(book.topics[hit.index].title)
+                                Text(hit.excerpt).font(.caption).lineLimit(3)
+                            }.tag(hit.index)
                         }
                     }
-                } else if let book {
-                    ForEach(hits, id: \.index) { hit in
-                        VStack(alignment: .leading) {
-                            Text(book.topics[hit.index].title)
-                            Text(hit.excerpt).font(.caption).lineLimit(3)
-                        }.tag(hit.index)
+                }
+                .id(book.map(ObjectIdentifier.init))
+                .onChange(of: showThumbnails && query.isEmpty ? selection : nil, initial: true) {
+                    if showThumbnails, query.isEmpty, let selection {
+                        proxy.scrollTo(selection)
                     }
+                }
+            }
+            .safeAreaInset(edge: .top) {
+                if query.isEmpty, let document, !document.contents.isEmpty {
+                    Picker("Sidebar", selection: $showThumbnails) {
+                        Text("Contents").tag(false)
+                        Text("Thumbnails").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+                    .background(.bar)
                 }
             }
             .navigationTitle(book?.title ?? "crxview")
@@ -343,7 +507,7 @@ struct Reader: View {
                     let pages = layout.pages(at: index)
                     let first = pages.lowerBound
                     let last = pages.upperBound - 1
-                    TurningPage(index: number, scheme: paper, curls: curls && navigation.isTurn) {
+                    TurningPage(index: number, scheme: paper, curls: curls && navigation.isTurn, turn: turn) {
                         HStack(spacing: 0) {
                             page(book, index: first, paper: paper)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -362,7 +526,6 @@ struct Reader: View {
                 }
             }
             .id(book.map(ObjectIdentifier.init))
-            .background(PageSwipes(turn: turn))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button("Open book", systemImage: "folder") { importing = true }
@@ -435,6 +598,7 @@ struct Reader: View {
                 separateCover = skip
                 query = ""
                 history = []
+                showThumbnails = loaded.contents.isEmpty
                 document = loaded
                 navigation.selection = first.index
                 if CommandLine.arguments.contains("--smoke-test") {

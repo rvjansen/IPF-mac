@@ -5,8 +5,16 @@ from Files, including iCloud Drive. The reader uses a temporary local copy
 and leaves the original alone. Reopen a book after relaunching the app.
 The initial book is the macOS guide, so some instructions describe desktop
 controls. Use the sidebar for search and the toolbar for navigation and size.
+
+In the sidebar, choose **Contents** for bookmarks or topics and **Thumbnails**
+for page previews. Files without bookmarks or topics open with thumbnails
+alone. Tap a preview to jump to that page. Clearing a search restores the
+previous sidebar view.
+
+Tap the right half of the reading area with a finger or Apple Pencil to
+advance, or tap the left half to go back. In a spread, a tap turns the pair.
 Swipe left or up to advance, and right or down to go back one page.
-Swipes and the Previous and Next buttons turn pages with a curl. Sidebar
+Taps, swipes and the Previous and Next buttons turn pages with a curl. Sidebar
 selections, search results, links and Back jump directly to the destination.
 Turn on Reduce Motion in iPadOS accessibility settings to skip the animation.
 On a long page, scroll to the bottom and swipe up again to advance.
