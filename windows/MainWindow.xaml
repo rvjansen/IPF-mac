@@ -40,7 +40,7 @@
                 <Button x:Name="OpenButton" Click="OpenBook" 
                         AutomationProperties.Name="Open book" ToolTipService.ToolTip="Open book">
                     <Button.KeyboardAccelerators><KeyboardAccelerator Key="O" Modifiers="Control"/></Button.KeyboardAccelerators>
-                    <FontIcon Glyph="&#xE8E5;" FontSize="18"/>
+                    <FontIcon Glyph="&#xE838;" FontSize="18"/>
                 </Button>
                 <Button x:Name="Prev" Click="PreviousTopic" IsEnabled="False"
                         AutomationProperties.Name="Previous topic" ToolTipService.ToolTip="Previous topic">
