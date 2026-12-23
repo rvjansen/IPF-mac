@@ -21,13 +21,13 @@ make rxipfc BUILD=macos/build
 macos/build/bin/rxipfc --utf8 README.ipf "$app/README.inf"
 cp ipad/Info.plist "$app/"
 xcrun actool ipad/Assets.xcassets --compile "$app" --app-icon AppIcon \
-    --platform "$sdk" --target-device ipad --minimum-deployment-target 17.0 \
+    --platform "$sdk" --target-device iphone --target-device ipad --minimum-deployment-target 17.0 \
     --output-partial-info-plist "$build/icons.plist"
 /usr/libexec/PlistBuddy -c "Merge $build/icons.plist" "$app/Info.plist"
 xcrun --sdk "$sdk" swiftc -target "$target" \
     -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" \
     -module-cache-path "$build/modules" -import-objc-header crexx/inf.h \
-    macos/viewer/Book.swift macos/viewer/Bitmap.swift macos/viewer/Page.swift macos/viewer/DjVuPage.swift ipad/Reader.swift "$build/mobile/crexx-vm/librxlean.a" \
+    macos/viewer/Book.swift macos/viewer/Bitmap.swift macos/viewer/Page.swift macos/viewer/MarkdownPage.swift macos/viewer/DjVuPage.swift ipad/Reader.swift "$build/mobile/crexx-vm/librxlean.a" \
     -framework Network -framework Security -framework CoreFoundation -liconv -lz \
     -o "$app/crxview"
 codesign --force --sign - "$app"

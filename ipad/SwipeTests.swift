@@ -1,6 +1,58 @@
 import XCTest
+import UIKit
 
 final class SwipeTests: XCTestCase {
+    override func setUpWithError() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad layout")
+    }
+
+    func testMarkdown() {
+        let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--preview-Markdown.md", "-continuousMarkdown", "YES"]
+        app.launch()
+        let range = app.staticTexts["pageRange"]
+        XCTAssertTrue(range.waitForExistence(timeout: 10))
+        XCTAssertEqual(range.label, "1 / 4")
+        app.staticTexts["contents-2"].tap()
+        let copy = app.buttons["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertEqual(range.label, "3 / 4")
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied"].firstMatch.exists)
+
+        app.launchArguments = ["--preview-Markdown.md", "-continuousMarkdown", "NO"]
+        app.launch()
+        XCTAssertTrue(range.waitForExistence(timeout: 10))
+        app.buttons["Next"].tap()
+        XCTAssertEqual(range.label, "2 / 4")
+        XCTAssertTrue(app.staticTexts["Café"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Next"].tap()
+        XCTAssertEqual(range.label, "3 / 4")
+        XCTAssertTrue(copy.waitForExistence(timeout: 4))
+        copy.tap()
+        XCTAssertEqual(range.label, "3 / 4")
+        let top = app.descendants(matching: .any)["Back to the top"].firstMatch
+        XCTAssertTrue(top.waitForExistence(timeout: 4))
+        top.tap()
+        XCTAssertEqual(range.label, "1 / 4")
+        app.buttons["Back"].tap()
+        XCTAssertEqual(range.label, "3 / 4")
+    }
+
+    func testMarkdownLinks() {
+        let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
+        app.launchArguments = ["--preview-Example.markdown", "-continuousMarkdown", "YES"]
+        app.launch()
+        let link = app.descendants(matching: .any)["Read example"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.staticTexts["pageRange"].label, "3 / 4")
+        app.buttons["Back"].tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 6))
+    }
+
     func testSidebarThumbnails() {
         let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
         XCUIDevice.shared.orientation = .portrait
@@ -111,7 +163,7 @@ final class SwipeTests: XCTestCase {
     func testScrollBeforeTurn() {
         let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
         app.launch()
-        let first = app.staticTexts["TOPIC 1 OF 11"]
+        let first = app.staticTexts["TOPIC 1 OF 13"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         for _ in 0..<4 {
             app.buttons["Size"].tap()
@@ -123,26 +175,26 @@ final class SwipeTests: XCTestCase {
         XCTAssertTrue(first.exists)
         XCTAssertFalse(first.isHittable)
         bottom.press(forDuration: 0.01, thenDragTo: top, withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertTrue(app.staticTexts["TOPIC 2 OF 11"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["TOPIC 2 OF 13"].waitForExistence(timeout: 4))
     }
 
     func testSidebarAfterTurn() {
         let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
         app.launch()
-        XCTAssertTrue(app.staticTexts["TOPIC 1 OF 11"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["TOPIC 1 OF 13"].waitForExistence(timeout: 10))
         app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["TOPIC 2 OF 11"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["TOPIC 2 OF 13"].waitForExistence(timeout: 4))
         app.staticTexts["PDF and DjVu scans"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["TOPIC 3 OF 11"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["TOPIC 4 OF 13"].waitForExistence(timeout: 4))
         app.buttons["Previous"].tap()
-        XCTAssertTrue(app.staticTexts["TOPIC 2 OF 11"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["TOPIC 3 OF 13"].waitForExistence(timeout: 4))
     }
 
     func testTurns() {
         let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
         app.launch()
-        let first = app.staticTexts["TOPIC 1 OF 11"]
-        let second = app.staticTexts["TOPIC 2 OF 11"]
+        let first = app.staticTexts["TOPIC 1 OF 13"]
+        let second = app.staticTexts["TOPIC 2 OF 13"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.45))
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.45))
@@ -163,5 +215,69 @@ final class SwipeTests: XCTestCase {
         XCTAssertTrue(second.waitForExistence(timeout: 4))
         right.press(forDuration: 0.01, thenDragTo: lower, withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(first.waitForExistence(timeout: 4))
+    }
+}
+
+final class PhoneTests: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
+
+    override func setUpWithError() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone layout")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    private func open(_ file: String) {
+        app.launchArguments = ["--preview-" + file, "-openDjVuOnPageTwo", "NO"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["pageRange"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Browse"].isHittable)
+        XCTAssertFalse(app.buttons["Thumbnails"].exists)
+    }
+
+    func testPhoneNavigation() {
+        open("pages.pdf")
+        let range = app.staticTexts["pageRange"]
+        XCTAssertEqual(range.label, "1 / 2")
+        app.buttons["Browse"].tap()
+        app.staticTexts["contents-0"].tap()
+        XCTAssertTrue(range.waitForExistence(timeout: 5))
+        XCTAssertEqual(range.label, "2 / 2")
+        app.buttons["Browse"].tap()
+        app.buttons["Thumbnails"].tap()
+        app.descendants(matching: .any)["thumbnail-0"].firstMatch.tap()
+        XCTAssertTrue(range.waitForExistence(timeout: 5))
+        XCTAssertEqual(range.label, "1 / 2")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6)).tap()
+        XCTAssertEqual(range.label, "2 / 2")
+        app.buttons["Previous"].tap()
+        XCTAssertEqual(range.label, "1 / 2")
+    }
+
+    func testPhoneLandscape() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for file in ["pages.pdf", "bundle.djvu"] {
+            open(file)
+            XCUIDevice.shared.orientation = .landscapeLeft
+            let range = app.staticTexts["pageRange"]
+            XCTAssertEqual(range.label, "1 / 2")
+            app.buttons["Next"].tap()
+            XCTAssertEqual(range.label, "2 / 2")
+            app.buttons["Settings"].tap()
+            XCTAssertFalse(app.buttons["BookManager Topics"].exists)
+            XCTAssertTrue(app.buttons["Page Curl"].exists)
+            XCUIDevice.shared.orientation = .portrait
+        }
+    }
+
+    func testPhoneMarkdown() {
+        open("Markdown.md")
+        app.buttons["Browse"].tap()
+        app.staticTexts["contents-2"].tap()
+        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["pageRange"].label, "3 / 4")
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Continuous Markdown"].exists)
+        XCTAssertTrue(app.buttons["Size"].exists)
     }
 }

@@ -1,6 +1,12 @@
 import SwiftUI
 import ImageIO
 
+#if os(iOS)
+private typealias MarkdownColor = UIColor
+#else
+private typealias MarkdownColor = NSColor
+#endif
+
 // cREXX splits a document into sections and blocks. Parse inline markup
 // once, off the main thread, so search and drawing use the same text.
 struct MarkdownDocument {
@@ -246,7 +252,11 @@ struct MarkdownPage: View {
                     .font(.system(size: size, design: mono ? .monospaced : .default))
                 }
                 .coordinateSpace(name: "reading")
+#if os(iOS)
+                .background(Color(uiColor: .systemBackground))
+#else
                 .background(Color(nsColor: .textBackgroundColor))
+#endif
                 .onPreferenceChange(VisibleSection.self) { visible = $0 }
                 .task(id: visible) {
                     // Ignore intermediate sections while a jump is settling.
@@ -403,8 +413,12 @@ private struct MarkdownCode: View {
                 Text(language.isEmpty ? "Code" : language).foregroundStyle(.secondary)
                 Spacer()
                 Button {
+#if os(iOS)
+                    UIPasteboard.general.string = source
+#else
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(source, forType: .string)
+#endif
                     copied = true
                 } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
@@ -439,10 +453,14 @@ private struct MarkdownCode: View {
             Self.tokens.enumerateMatches(in: source, range: range) { match, _, _ in
                 guard let match else { return }
                 let first = (source as NSString).character(at: match.range.location)
-                let color: NSColor
+                let color: MarkdownColor
                 switch first {
                 case 34, 39: color = .systemRed
+#if os(iOS)
+                case 35, 47: color = .secondaryLabel
+#else
                 case 35, 47: color = .secondaryLabelColor
+#endif
                 case 48...57: color = .systemBlue
                 default: color = .systemPurple
                 }
@@ -454,7 +472,7 @@ private struct MarkdownCode: View {
             while rest.length > 0 {
                 let match = (source as NSString).range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: rest)
                 guard match.length > 0 else { break }
-                text.addAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.38), range: match)
+                text.addAttribute(.backgroundColor, value: MarkdownColor.systemYellow.withAlphaComponent(0.38), range: match)
                 rest = NSRange(location: NSMaxRange(match), length: range.length - NSMaxRange(match))
             }
         }

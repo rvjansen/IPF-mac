@@ -13,6 +13,7 @@ struct IPadReader: App {
 private final class Document {
     let book: Book
     let pdf: PDFDocument?
+    let markdown: MarkdownDocument?
     let contents: [Book.Topic]
     let thumbnails: ThumbnailLoader
     private let directory: URL?
@@ -54,7 +55,7 @@ private final class Document {
             directory = nil
             local = url
         } else {
-            guard ["inf", "hlp", "boo", "djvu", "djv", "pdf"].contains(url.pathExtension.lowercased())
+            guard ["inf", "hlp", "boo", "djvu", "djv", "pdf", "md", "markdown"].contains(url.pathExtension.lowercased())
             else { throw CocoaError(.fileReadUnsupportedScheme) }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -82,7 +83,9 @@ private final class Document {
             book = loaded
             pdf = loaded.isPDF ? loaded.nativePDF ?? PDFDocument(url: local) : nil
             if loaded.isPDF && pdf == nil { throw Book.Failure.unsupportedPDF }
-            contents = Self.contents(for: loaded, pdf: pdf)
+            // Resolve relative links beside the original, not the isolated copy.
+            markdown = loaded.isMarkdown ? try MarkdownDocument(book: loaded, url: url) : nil
+            contents = markdown?.sections.map(\.topic) ?? Self.contents(for: loaded, pdf: pdf)
             thumbnails = ThumbnailLoader(pdfURL: loaded.isPDF ? local : nil)
         } catch {
             if let directory { try? FileManager.default.removeItem(at: directory) }
@@ -151,7 +154,14 @@ private struct ThumbnailRow: View {
                     image = await document.thumbnails.image(for: book, index: index)
                 }
             } else {
-                Page(book: book, index: index, size: 17, mono: false, query: "")
+                Group {
+                    if let markdown = document.markdown {
+                        MarkdownPage(document: markdown, index: index, continuous: false,
+                                     size: 17, mono: false, query: "") { _ in }
+                    } else {
+                        Page(book: book, index: index, size: 17, mono: false, query: "")
+                    }
+                }
                     .frame(width: 600, height: 780)
                     .background(Color(uiColor: .systemBackground))
                     .environment(\.colorScheme, dark ? .dark : .light)
@@ -365,6 +375,9 @@ struct Reader: View {
     @State private var separateCover = false
     @AppStorage("booSpreads") private var booSpreads = true
     @AppStorage("pageCurl") private var curls = true
+    // Window size can change on iPad. Keep its split view even in a narrow window.
+    private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    @State private var browsing = false
     @State private var landscape = false
     @State private var document: Document?
     @State private var navigation = PageNavigation()
@@ -373,13 +386,18 @@ struct Reader: View {
     @State private var importing = false
     @State private var query = ""
     @State private var hits: [Book.Hit] = []
-    @State private var history: [Int] = []
+    private enum Location {
+        case topic(Int)
+        case markdown(URL, Int)
+    }
+    @State private var history: [Location] = []
+    @AppStorage("continuousMarkdown") private var continuousMarkdown = true
     @State private var size: CGFloat = 17
     @State private var loading = false
     private var book: Book? { document?.book }
 
     private var stride: Int {
-        guard landscape, let book, book.topics.count > 1 else { return 1 }
+        guard !phone, landscape, let book, book.topics.count > 1 else { return 1 }
         if book.isPDF { return pdfSpreads ? 2 : 1 }
         if book.isDjVu { return djvuSpreads ? 2 : 1 }
         return book.isBookManager && booSpreads ? 2 : 1
@@ -398,19 +416,60 @@ struct Reader: View {
         navigation = PageNavigation(index: target, isTurn: true)
     }
 
+    private func back() {
+        guard let last = history.last else { return }
+        switch last {
+        case .topic(let index):
+            history.removeLast()
+            query = ""
+            navigation.selection = index
+        case .markdown(let url, let index):
+            open(url, section: index, previous: Array(history.dropLast()))
+        }
+    }
+
+    private func markdownPage(_ markdown: MarkdownDocument, index: Int) -> some View {
+        MarkdownPage(document: markdown, index: index, continuous: continuousMarkdown,
+                     size: size, mono: false, query: query) { current in
+            guard document?.markdown?.url == markdown.url, selection == index, query.isEmpty else { return }
+            navigation.selection = current
+        }
+        .environment(\.openURL, OpenURLAction { link in
+            if ["http", "https", "mailto"].contains(link.scheme?.lowercased() ?? "") {
+                return .systemAction
+            }
+            if link.scheme == nil, link.host == nil, link.path.isEmpty, let fragment = link.fragment,
+               let target = markdown.target(fragment) {
+                if index != target { history.append(.topic(index)) }
+                query = ""
+                navigation.selection = target
+                return .handled
+            }
+            if let file = markdown.localFile(link, userInitiated: true),
+               ["md", "markdown"].contains(file.pathExtension.lowercased()) {
+                open(file, fragment: link.fragment, previous: history + [.markdown(markdown.url, index)])
+                return .handled
+            }
+            failure = "Unable to open this link: " + link.absoluteString
+            return .discarded
+        })
+    }
+
     @ViewBuilder private func page(_ book: Book, index: Int, paper: ColorScheme) -> some View {
-        if let pdf = document?.pdf {
+        if let markdown = document?.markdown {
+            markdownPage(markdown, index: index)
+        } else if let pdf = document?.pdf {
             PDFPage(pdf: pdf, index: index).id(ObjectIdentifier(book))
                 .nightPaper(paper == .dark)
         } else if book.isDjVu {
-            DjVuPage(book: book, index: index, size: size, dark: paper == .dark).id(index)
+            DjVuPage(book: book, index: index, size: phone ? size * 16 / 17 : size, dark: paper == .dark).id(index)
         } else {
             Page(book: book, index: index, size: size, mono: false, query: query)
                 .id(index)
                 .environment(\.openURL, OpenURLAction { url in
                     guard url.scheme == "inf-topic", let target = Int(url.lastPathComponent),
                           book.topics.indices.contains(target) else { return .discarded }
-                    if index != target { history.append(index) }
+                    if index != target { history.append(.topic(index)) }
                     navigation.selection = target
                     return .handled
                 })
@@ -426,83 +485,119 @@ struct Reader: View {
                     }
                 }.pickerStyle(.inline)
             }
-            Section("Two Pages in Landscape") {
-                Toggle("PDF", isOn: $pdfSpreads)
-                Toggle("DjVu", isOn: $djvuSpreads)
-                Toggle("BookManager Topics", isOn: $booSpreads)
+            if phone {
+                if let book, !book.isPDF { sizeMenu }
+            } else {
+                Section("Two Pages in Landscape") {
+                    Toggle("PDF", isOn: $pdfSpreads)
+                    Toggle("DjVu", isOn: $djvuSpreads)
+                    Toggle("BookManager Topics", isOn: $booSpreads)
+                }
             }
             Section {
+                if document?.markdown != nil {
+                    Toggle("Continuous Markdown", isOn: $continuousMarkdown)
+                }
                 Toggle("Open DjVu on Page 2", isOn: $openDjVuOnPageTwo)
                 Toggle("Page Curl", isOn: $curls)
             }
         }
     }
 
-    var body: some View {
-        NavigationSplitView {
-            ScrollViewReader { proxy in
-                List(selection: $navigation.selection) {
-                    if query.isEmpty, let document {
-                        if showThumbnails {
-                            ForEach(document.book.topics.indices, id: \.self) { index in
-                                ThumbnailRow(document: document, index: index,
-                                             dark: appearance != .lightPages && scheme == .dark)
-                                    .tag(index)
-                                    .id(index)
-                            }
-                        } else {
-                            // Different outline entries may point to the same page.
-                            ForEach(document.contents.indices, id: \.self) { row in
-                                let topic = document.contents[row]
-                                Text(topic.title)
-                                    .padding(.leading, CGFloat(max(0, topic.level - 1)) * 14)
-                                    .tag(topic.index)
-                            }
+    private var sizeMenu: some View {
+        Menu("Size", systemImage: "textformat.size") {
+            Button("Larger") { size = min(size + 2, 48) }
+            Button("Smaller") { size = max(size - 2, 12) }
+            Button("Reset") { size = 17 }
+        }
+    }
+
+    private var sidebarSelection: Binding<Int?> {
+        guard phone else { return $navigation.selection }
+        return Binding(get: { selection }, set: { target in
+            guard let target else { return }
+            navigation.selection = target
+            browsing = false
+        })
+    }
+
+    private var sidebar: some View {
+        ScrollViewReader { proxy in
+            List(selection: sidebarSelection) {
+                if query.isEmpty, let document {
+                    if showThumbnails {
+                        ForEach(document.book.topics.indices, id: \.self) { index in
+                            ThumbnailRow(document: document, index: index,
+                                         dark: appearance != .lightPages && scheme == .dark)
+                                .tag(index)
+                                .id(index)
                         }
-                    } else if let book {
-                        ForEach(hits, id: \.index) { hit in
-                            VStack(alignment: .leading) {
-                                Text(book.topics[hit.index].title)
-                                Text(hit.excerpt).font(.caption).lineLimit(3)
-                            }.tag(hit.index)
+                    } else {
+                        // Different outline entries may point to the same page.
+                        ForEach(document.contents.indices, id: \.self) { row in
+                            let topic = document.contents[row]
+                            Text(topic.title)
+                                .padding(.leading, CGFloat(max(0, topic.level - 1)) * 14)
+                                .accessibilityIdentifier("contents-\(row)")
+                                .tag(topic.index)
                         }
                     }
-                }
-                .id(book.map(ObjectIdentifier.init))
-                .onChange(of: showThumbnails && query.isEmpty ? selection : nil, initial: true) {
-                    if showThumbnails, query.isEmpty, let selection {
-                        proxy.scrollTo(selection)
+                } else if let book {
+                    ForEach(hits, id: \.index) { hit in
+                        VStack(alignment: .leading) {
+                            Text(document?.markdown?.sections[hit.index].topic.title ?? book.topics[hit.index].title)
+                            Text(hit.excerpt).font(.caption).lineLimit(3)
+                        }.tag(hit.index)
                     }
                 }
             }
-            .safeAreaInset(edge: .top) {
-                if query.isEmpty, let document, !document.contents.isEmpty {
-                    Picker("Sidebar", selection: $showThumbnails) {
-                        Text("Contents").tag(false)
-                        Text("Thumbnails").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.vertical, 6)
-                    .background(.bar)
+            .id(book.map(ObjectIdentifier.init))
+            .onChange(of: showThumbnails && query.isEmpty ? selection : nil, initial: true) {
+                if showThumbnails, query.isEmpty, let selection {
+                    proxy.scrollTo(selection)
                 }
             }
-            .navigationTitle(book?.title ?? "crxview")
-            .searchable(text: $query, prompt: "Search this book")
-            .task(id: query) {
-                hits = []
-                guard !query.isEmpty, let book else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(300))
-                    let matches = try await book.search(query)
-                    try Task.checkCancellation()
-                    hits = matches.filter { book.topics.indices.contains($0.index) }
-                } catch is CancellationError {} catch { failure = error.localizedDescription }
+        }
+        .safeAreaInset(edge: .top) {
+            if query.isEmpty, let document, !document.contents.isEmpty {
+                Picker("Sidebar", selection: $showThumbnails) {
+                    Text("Contents").tag(false)
+                    Text("Thumbnails").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+                .background(.bar)
             }
-        } detail: {
-            Group {
-                if let book, let index = selection, book.topics.indices.contains(index) {
-                    let paper: ColorScheme = appearance == .lightPages ? .light : scheme
+        }
+        .navigationTitle(document?.markdown?.sections.first?.topic.title ?? book?.title ?? "crxview")
+        .searchable(text: $query, prompt: "Search this book")
+        .task(id: query) {
+            hits = []
+            guard !query.isEmpty, let book else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                let matches: [Book.Hit]
+                if let markdown = document?.markdown {
+                    matches = try await markdown.search(query)
+                } else {
+                    matches = try await book.search(query)
+                }
+                try Task.checkCancellation()
+                hits = matches.filter { book.topics.indices.contains($0.index) }
+            } catch is CancellationError {} catch { failure = error.localizedDescription }
+        }
+    }
+
+    private var readingArea: some View {
+        Group {
+            if let book, let index = selection, book.topics.indices.contains(index) {
+                let paper: ColorScheme = appearance == .lightPages ? .light : scheme
+                if continuousMarkdown, let markdown = document?.markdown {
+                    markdownPage(markdown, index: index)
+                        .id(markdown.url)
+                        .environment(\.colorScheme, paper)
+                } else {
                     let number = layout.spread(index)
                     let pages = layout.pages(at: index)
                     let first = pages.lowerBound
@@ -521,39 +616,103 @@ struct Reader: View {
                         }
                     }
                     .id(stride)
-                } else {
-                    ContentUnavailableView("Select a topic", systemImage: "book")
+                }
+            } else {
+                ContentUnavailableView("Select a topic", systemImage: "book")
+            }
+        }
+        .id(book.map(ObjectIdentifier.init))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var phoneReader: some View {
+        NavigationStack {
+            readingArea.toolbar {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button("Browse", systemImage: "list.bullet") { browsing = true }
+                        .disabled(book == nil)
+                    Button("Open book", systemImage: "folder") { importing = true }
+                        .keyboardShortcut("o")
+                }
+                ToolbarItem(placement: .principal) {
+                    if let selection, let book {
+                        HStack(spacing: 0) {
+                            Button { turn(-1) } label: {
+                                Label("Previous", systemImage: "chevron.left")
+                                    .frame(width: 40, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(destination(-1) == nil)
+                            Text("\(selection + 1) / \(book.topics.count)")
+                                .font(.subheadline.monospacedDigit())
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                                .accessibilityIdentifier("pageRange")
+                            Button { turn(1) } label: {
+                                Label("Next", systemImage: "chevron.right")
+                                    .frame(width: 40, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .disabled(destination(1) == nil)
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                    }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !history.isEmpty {
+                        Button("Back", systemImage: "arrow.uturn.backward") { back() }
+                    }
+                    settings
                 }
             }
-            .id(book.map(ObjectIdentifier.init))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Button("Open book", systemImage: "folder") { importing = true }
-                    .keyboardShortcut("o")
-                settings
-                Button("Back", systemImage: "arrow.uturn.backward") { navigation.selection = history.popLast() }
-                    .disabled(history.isEmpty)
-                if let index = selection, let book {
-                    if book.isPDF || book.isDjVu || book.isBookManager {
-                        let pages = layout.pages(at: index)
-                        let first = pages.lowerBound + 1
-                        let last = pages.upperBound
-                        Text(first == last ? "\(first) / \(book.topics.count)" : "\(first)–\(last) / \(book.topics.count)")
-                            .monospacedDigit().accessibilityIdentifier("pageRange")
+        }
+        .sheet(isPresented: $browsing) {
+            NavigationStack {
+                sidebar
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { browsing = false }
+                        }
                     }
-                    Button("Previous", systemImage: "chevron.left") { turn(-1) }
-                        .disabled(destination(-1) == nil)
-                    Button("Next", systemImage: "chevron.right") { turn(1) }
-                        .disabled(destination(1) == nil)
-                    if !book.isPDF {
-                        Menu("Size", systemImage: "textformat.size") {
-                            Button("Larger") { size = min(size + 2, 48) }
-                            Button("Smaller") { size = max(size - 2, 12) }
-                            Button("Reset") { size = 17 }
+            }
+        }
+    }
+
+    private var tabletReader: some View {
+        NavigationSplitView {
+            sidebar
+        } detail: {
+            readingArea
+                .toolbar {
+                    Button("Open book", systemImage: "folder") { importing = true }
+                        .keyboardShortcut("o")
+                    settings
+                    Button("Back", systemImage: "arrow.uturn.backward") { back() }
+                        .disabled(history.isEmpty)
+                    if let index = selection, let book {
+                        if book.isPDF || book.isDjVu || book.isBookManager || book.isMarkdown {
+                            let pages = layout.pages(at: index)
+                            let first = pages.lowerBound + 1
+                            let last = pages.upperBound
+                            Text(first == last ? "\(first) / \(book.topics.count)" : "\(first)–\(last) / \(book.topics.count)")
+                                .monospacedDigit().accessibilityIdentifier("pageRange")
+                        }
+                        Button("Previous", systemImage: "chevron.left") { turn(-1) }
+                            .disabled(destination(-1) == nil)
+                        Button("Next", systemImage: "chevron.right") { turn(1) }
+                            .disabled(destination(1) == nil)
+                        if !book.isPDF {
+                            sizeMenu
                         }
                     }
                 }
-            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if phone { phoneReader } else { tabletReader }
         }
         .onGeometryChange(for: Bool.self) { geometry in
             geometry.size.width > geometry.size.height
@@ -566,7 +725,7 @@ struct Reader: View {
         .onOpenURL { open($0) }
         .onAppear {
 #if targetEnvironment(simulator)
-            for name in ["pages.pdf", "bundle.djvu", "single.djv", "sample.boo"] where CommandLine.arguments.contains("--preview-" + name) {
+            for name in ["pages.pdf", "bundle.djvu", "single.djv", "sample.boo", "Markdown.md", "Example.markdown"] where CommandLine.arguments.contains("--preview-" + name) {
                 open(URL.documentsDirectory.appending(path: name))
                 return
             }
@@ -583,7 +742,8 @@ struct Reader: View {
 
     @State private var request = UUID()
 
-    private func open(_ url: URL, bundled: Bool = false) {
+    private func open(_ url: URL, bundled: Bool = false, fragment: String? = nil,
+                      section: Int? = nil, previous: [Location] = []) {
         let token = UUID()
         request = token
         loading = true
@@ -597,10 +757,12 @@ struct Reader: View {
                 let first = skip ? book.topics[1] : (book.topics.first(where: { !$0.hidden }) ?? book.topics[0])
                 separateCover = skip
                 query = ""
-                history = []
+                history = previous
+                browsing = false
                 showThumbnails = loaded.contents.isEmpty
                 document = loaded
-                navigation.selection = first.index
+                let target = fragment.flatMap { loaded.markdown?.target($0) } ?? section ?? first.index
+                navigation.selection = book.topics.indices.contains(target) ? target : first.index
                 if CommandLine.arguments.contains("--smoke-test") {
                     let text = try book.text(first)
                     let blocks = try book.blocks(first)
@@ -610,6 +772,16 @@ struct Reader: View {
                     let imported = try Document(docs.appending(path: "copy.inf"), bundled: false)
                     let pdf = try Document(docs.appending(path: "pages.pdf"), bundled: false)
                     let scan = try Document(docs.appending(path: "bundle.djvu"), bundled: false)
+                    let sample = try Document(docs.appending(path: "Markdown.md"), bundled: false)
+                    let linked = try Document(docs.appending(path: "Example.markdown"), bundled: false)
+                    guard let markdown = sample.markdown, markdown.sections.count == 4,
+                          markdown.target("data-1") == 3, markdown.target("code-and-links") == 2,
+                          try await markdown.search("read bold text").first?.index == 0,
+                          try await markdown.search("CAFE").first?.index == 1,
+                          markdown.localFile(URL(string: "pos/ide1c.bmp")!) != nil,
+                          linked.markdown?.sections.first?.topic.title == "Linked document" else {
+                        throw Book.Failure.malformed
+                    }
                     guard imported.book.topics.count == book.topics.count, pdf.pdf?.pageCount == 2,
                           scan.book.isDjVu, scan.book.topics.count == 2,
                           await DjVuDecoder.shared.render(scan.book, 0) != nil else {

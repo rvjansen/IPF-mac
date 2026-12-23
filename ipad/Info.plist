@@ -9,7 +9,7 @@
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>MinimumOSVersion</key><string>17.0</string>
-    <key>UIDeviceFamily</key><array><integer>2</integer></array>
+    <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <key>CFBundleDocumentTypes</key>
     <array>
@@ -20,6 +20,7 @@
             <key>LSItemContentTypes</key>
             <array>
                 <string>com.adobe.pdf</string>
+                <string>net.daringfireball.markdown</string>
                 <string>org.crexx.crxview.inf</string>
                 <string>org.crexx.crxview.boo</string>
                 <string>org.crexx.crxview.djvu</string>
@@ -28,6 +29,16 @@
     </array>
     <key>UTImportedTypeDeclarations</key>
     <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>net.daringfireball.markdown</string>
+            <key>UTTypeDescription</key><string>Markdown</string>
+            <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array><string>md</string><string>markdown</string></array>
+            </dict>
+        </dict>
         <dict>
             <key>UTTypeIdentifier</key><string>org.crexx.crxview.inf</string>
             <key>UTTypeDescription</key><string>OS/2 Information Facility</string>
@@ -61,6 +72,12 @@
     </array>
     <key>UILaunchScreen</key><dict/>
     <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
         <string>UIInterfaceOrientationPortraitUpsideDown</string>
