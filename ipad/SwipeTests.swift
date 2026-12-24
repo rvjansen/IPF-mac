@@ -6,6 +6,27 @@ final class SwipeTests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad layout")
     }
 
+    func testDocumentTabs() {
+        let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--preview-pages.pdf", "--second-tab", "-continuousMarkdown", "NO"]
+        app.launch()
+        XCTAssertTrue(app.buttons["pages.pdf"].waitForExistence(timeout: 10))
+        app.buttons["pages.pdf"].tap()
+        app.buttons["Next"].tap()
+        app.buttons["Markdown.md"].tap()
+        XCTAssertEqual(app.staticTexts["pageRange"].label, "1 / 4")
+        app.buttons["Compare documents"].tap()
+        app.buttons["Compare with pages.pdf"].tap()
+        XCTAssertTrue(app.buttons["End comparison"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "pageRange").count, 2)
+        app.buttons["End comparison"].tap()
+        XCTAssertEqual(app.staticTexts["pageRange"].label, "2 / 2")
+        app.buttons["Close pages.pdf"].tap()
+        XCTAssertEqual(app.staticTexts["pageRange"].label, "1 / 4")
+        XCTAssertFalse(app.buttons["Compare documents"].exists)
+    }
+
     func testMarkdown() {
         let app = XCUIApplication(bundleIdentifier: "org.crexx.crxview.ipadtest")
         XCUIDevice.shared.orientation = .portrait

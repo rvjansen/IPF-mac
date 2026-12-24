@@ -5,7 +5,13 @@ import UniformTypeIdentifiers
 @main
 struct IPadReader: App {
     var body: some Scene {
-        WindowGroup { Reader() }
+        WindowGroup {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                TabletLibrary()
+            } else {
+                Reader()
+            }
+        }
     }
 }
 
@@ -365,7 +371,150 @@ extension View {
     }
 }
 
+private struct TabletLibrary: View {
+    private struct Tab: Identifiable {
+        let id = UUID()
+        var url: URL?
+        var name: String { url?.lastPathComponent ?? "crxview" }
+    }
+
+    @State private var tabs = [Tab()]
+    @State private var selected: UUID?
+    @State private var left: UUID?
+    @State private var importing = false
+    @State private var failure: String?
+
+    private var current: UUID? { selected ?? tabs.first?.id }
+
+    private func add(_ url: URL) {
+        let tab = Tab(url: url)
+        tabs.append(tab)
+        selected = tab.id
+    }
+
+    private func close(_ id: UUID) {
+        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let active = current == id
+        tabs.remove(at: index)
+        if active {
+            selected = left ?? tabs[min(index, tabs.count - 1)].id
+        }
+        if active || left == id { left = nil }
+    }
+
+    private var bar: some View {
+        HStack {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(tabs) { tab in
+                            let active = current == tab.id
+                            HStack(spacing: 0) {
+                                Button {
+                                    if left == tab.id { left = current }
+                                    selected = tab.id
+                                } label: {
+                                    Text(tab.name).lineLimit(1).truncationMode(.middle)
+                                        .frame(maxWidth: 200, minHeight: 44)
+                                        .padding(.leading, 12).contentShape(Rectangle())
+                                }
+                                .accessibilityAddTraits(active ? .isSelected : [])
+                                Button {
+                                    close(tab.id)
+                                } label: {
+                                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityLabel("Close \(tab.name)")
+                            }
+                            .background(active ? Color.accentColor.opacity(0.18) :
+                                left == tab.id ? Color.secondary.opacity(0.15) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 10))
+                            .id(tab.id)
+                        }
+                    }
+                }
+                .onChange(of: current, initial: true) {
+                    if let current { proxy.scrollTo(current) }
+                }
+            }
+            if left != nil {
+                Button("End comparison", systemImage: "rectangle") { left = nil }
+            } else {
+                Menu("Compare documents", systemImage: "rectangle.split.2x1") {
+                    ForEach(tabs) { tab in
+                        if tab.id != current {
+                            Button("Compare with \(tab.name)") {
+                                left = current
+                                selected = tab.id
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .labelStyle(.iconOnly)
+        .padding(.horizontal)
+        .background(.bar)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if tabs.count > 1 { bar }
+            // Stable identities keep navigation, search and page state across switches.
+            GeometryReader { area in
+                let width = left == nil ? area.size.width : (area.size.width - 1) / 2
+                ZStack(alignment: .leading) {
+                    ForEach(tabs) { tab in
+                        let visible = tab.id == current || tab.id == left
+                        Reader(initialURL: tab.url, comparing: left != nil,
+                               active: tab.id == current, pick: { importing = true },
+                               opened: { url in
+                                   if let index = tabs.firstIndex(where: { $0.id == tab.id }) {
+                                       tabs[index].url = url
+                                   }
+                               }, failed: { message in
+                                   close(tab.id)
+                                   failure = message
+                               })
+                            .frame(width: width, height: area.size.height)
+                            .clipped()
+                            .offset(x: left != nil && tab.id == current ? width + 1 : 0)
+                            .opacity(visible ? 1 : 0)
+                            .allowsHitTesting(visible)
+                            .accessibilityHidden(!visible)
+                    }
+                    if left != nil { Color(uiColor: .separator).frame(width: 1).offset(x: width) }
+                }
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
+            do { add(try result.get()) } catch { failure = error.localizedDescription }
+        }
+        .onOpenURL { add($0) }
+#if targetEnvironment(simulator)
+        .onAppear {
+            if CommandLine.arguments.contains("--second-tab") {
+                add(URL.documentsDirectory.appending(path: "Markdown.md"))
+            }
+        }
+#endif
+        .alert("crxview", isPresented: Binding(get: { failure != nil },
+            set: { if !$0 { failure = nil } })) {
+            Button("OK") { failure = nil }
+        } message: { Text(failure ?? "") }
+    }
+}
+
 struct Reader: View {
+    var initialURL: URL? = nil
+    var comparing = false
+    var active = true
+    var pick: (() -> Void)? = nil
+    var opened: ((URL) -> Void)? = nil
+    var failed: ((String) -> Void)? = nil
+    private var compact: Bool { phone || comparing }
+
     @AppStorage("pageAppearance") private var appearance = Appearance.automatic
     @Environment(\.colorScheme) private var scheme
     @AppStorage("pdfSpreads") private var pdfSpreads = true
@@ -397,7 +546,7 @@ struct Reader: View {
     private var book: Book? { document?.book }
 
     private var stride: Int {
-        guard !phone, landscape, let book, book.topics.count > 1 else { return 1 }
+        guard !compact, landscape, let book, book.topics.count > 1 else { return 1 }
         if book.isPDF { return pdfSpreads ? 2 : 1 }
         if book.isDjVu { return djvuSpreads ? 2 : 1 }
         return book.isBookManager && booSpreads ? 2 : 1
@@ -485,7 +634,7 @@ struct Reader: View {
                     }
                 }.pickerStyle(.inline)
             }
-            if phone {
+            if compact {
                 if let book, !book.isPDF { sizeMenu }
             } else {
                 Section("Two Pages in Landscape") {
@@ -513,7 +662,7 @@ struct Reader: View {
     }
 
     private var sidebarSelection: Binding<Int?> {
-        guard phone else { return $navigation.selection }
+        guard compact else { return $navigation.selection }
         return Binding(get: { selection }, set: { target in
             guard let target else { return }
             navigation.selection = target
@@ -625,14 +774,20 @@ struct Reader: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var openButton: some View {
+        Button("Open book", systemImage: "folder") {
+            if let pick { pick() } else { importing = true }
+        }
+        .keyboardShortcut(active ? KeyboardShortcut("o") : nil)
+    }
+
     private var phoneReader: some View {
         NavigationStack {
             readingArea.toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     Button("Browse", systemImage: "list.bullet") { browsing = true }
                         .disabled(book == nil)
-                    Button("Open book", systemImage: "folder") { importing = true }
-                        .keyboardShortcut("o")
+                    openButton
                 }
                 ToolbarItem(placement: .principal) {
                     if let selection, let book {
@@ -685,8 +840,7 @@ struct Reader: View {
         } detail: {
             readingArea
                 .toolbar {
-                    Button("Open book", systemImage: "folder") { importing = true }
-                        .keyboardShortcut("o")
+                    openButton
                     settings
                     Button("Back", systemImage: "arrow.uturn.backward") { back() }
                         .disabled(history.isEmpty)
@@ -712,7 +866,7 @@ struct Reader: View {
 
     var body: some View {
         Group {
-            if phone { phoneReader } else { tabletReader }
+            if compact { phoneReader } else { tabletReader }
         }
         .onGeometryChange(for: Bool.self) { geometry in
             geometry.size.width > geometry.size.height
@@ -722,8 +876,15 @@ struct Reader: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
             do { open(try result.get()) } catch { failure = error.localizedDescription }
         }
-        .onOpenURL { open($0) }
+        .background {
+            if phone { Color.clear.onOpenURL { open($0) } }
+        }
         .onAppear {
+            guard document == nil, !loading else { return }
+            if let initialURL {
+                open(initialURL)
+                return
+            }
 #if targetEnvironment(simulator)
             for name in ["pages.pdf", "bundle.djvu", "single.djv", "sample.boo", "Markdown.md", "Example.markdown"] where CommandLine.arguments.contains("--preview-" + name) {
                 open(URL.documentsDirectory.appending(path: name))
@@ -761,6 +922,7 @@ struct Reader: View {
                 browsing = false
                 showThumbnails = loaded.contents.isEmpty
                 document = loaded
+                if !bundled { opened?(url) }
                 let target = fragment.flatMap { loaded.markdown?.target($0) } ?? section ?? first.index
                 navigation.selection = book.topics.indices.contains(target) ? target : first.index
                 if CommandLine.arguments.contains("--smoke-test") {
@@ -792,7 +954,12 @@ struct Reader: View {
                                      atomically: true, encoding: .utf8)
                 }
             } catch {
-                if request == token { failure = error.localizedDescription }
+                guard request == token else { return }
+                if document == nil, initialURL != nil, let failed {
+                    failed(error.localizedDescription)
+                } else {
+                    failure = error.localizedDescription
+                }
             }
         }
     }

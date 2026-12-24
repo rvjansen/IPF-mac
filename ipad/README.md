@@ -6,6 +6,12 @@ and leaves the original alone. Reopen a book after relaunching the app.
 The initial book is the macOS guide, so some instructions describe desktop
 controls. Use the sidebar for search and the toolbar for navigation and size.
 
+On iPad, opening a file adds a tab. Tap a tab to switch documents or its ×
+to close it. Use **Compare documents** at the right of the tab bar to keep
+the current document on the left and choose another for the right. Each
+pane has its own page controls and list button. Tap **End comparison** to
+return to the right-hand document. Tabs last for the current session.
+
 On iPhone, tap the list button to browse contents, thumbnails and search.
 Choosing a result closes the sheet. Use Settings for text size or DjVu zoom.
 The reader shows one page at a time in both orientations.
