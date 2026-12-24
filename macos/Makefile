@@ -51,7 +51,6 @@ viewer: build/bin/rxipfc build/libinf.a ../README.ipf viewer/Reader.bmp $(IPFC_D
 	mkdir -p "$(APP)/MacOS" "$(APP)/Resources/share/ipfc"
 	$(SWIFT) $(VIEWER_FLAGS) -O $(PAGE_VIEWS) viewer/PDFGraphics.swift viewer/Reader.swift -o "$(APP)/MacOS/$(VIEWER)"
 	cp viewer/Info.plist "$(APP)/"
-	plutil -insert CFBundleDocumentTypes.1 -json '{"CFBundleTypeName":"IBM BookManager","CFBundleTypeRole":"Viewer","CFBundleTypeExtensions":["boo"]}' "$(APP)/Info.plist"
 	cp viewer/INFReader.icns viewer/Credits.rtf COPYING AUTHORS "$(APP)/Resources/"
 	cp $(IPFC_DATA) "$(APP)/Resources/share/ipfc/"
 	build/bin/rxipfc --utf8 ../README.ipf "$(APP)/Resources/README.inf"

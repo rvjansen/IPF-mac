@@ -9,11 +9,25 @@
 <key>CFBundleVersion</key><string>6</string>
 <key>CFBundleShortVersionString</key><string>0.4.1</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>UTImportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>org.crexx.crxview.boo</string>
+<key>UTTypeDescription</key><string>IBM BookManager</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict>
+<key>public.filename-extension</key><array><string>boo</string></array>
+</dict>
+</dict></array>
 <key>CFBundleDocumentTypes</key><array><dict>
 <key>CFBundleTypeName</key><string>OS/2 Information File</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
 <key>CFBundleTypeExtensions</key><array><string>inf</string></array>
+</dict><dict>
+<key>CFBundleTypeName</key><string>IBM BookManager</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Default</string>
+<key>LSItemContentTypes</key><array><string>org.crexx.crxview.boo</string></array>
+<key>CFBundleTypeExtensions</key><array><string>boo</string></array>
 </dict><dict>
 <key>CFBundleTypeName</key><string>DjVu Document</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
