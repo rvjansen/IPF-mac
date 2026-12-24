@@ -16,7 +16,7 @@ def page(kind, data):
     return (pack(">HH", kind, len(data) + 4) + data).ljust(4096, b"\0")
 
 
-def book(first, heading):
+def book(first, heading, repeat=False, corrupt=False, numbered=False):
     # Each dictionary run holds one complete EBCDIC literal. All keys use
     # two bytes, so each text line below consists of just one key.
     words = ["ctitle=Fixture", "cmetadata", heading + "COVER", "ST Book Cover",
@@ -27,11 +27,19 @@ def book(first, heading):
              "   First sentence.   Second sentence.", "cz OFF LINES",
              "    341I First", "   1018I Second", "cz OFF ELINES 0 0",
              " : Next   line.", "cz OFF XMP", " .   code   example", "cz OFF EXMP"]
-    runs = b"".join(field(pack(">H", i) + field(word.encode("cp500")))
-                    for i, word in enumerate(words))
+    if numbered:
+        words.extend(["ctopicn 2", "ctopicn 3"])
+    entries = [field(pack(">H", i) + field(word.encode("cp500")))
+               for i, word in enumerate(words)]
+    runs = b"".join(entries)
+    if repeat:
+        last = entries[-1]
+        runs += last[:-1] + bytes([last[-1] ^ 1]) if corrupt else last
     dictionary = page(256, field(b"\0\0\0" + runs))
 
     def record(*keys):
+        if numbered and keys[0] in (2, 5):
+            keys = (keys[0], 27 if keys[0] == 2 else 28, *keys[1:])
         return field(b"".join(field(b"" if key is None else pack(">H", key)) for key in keys))
 
     records = record(0) + record(1) * (first - 2) + record(2, 3, 4, None, 8)
@@ -63,6 +71,26 @@ with tempfile.TemporaryDirectory() as work:
         assert sections[7] == "\n .   code   example\n", text
         assert "End" in text and "Last paragraph" in text and "cmetadata" not in text, text
 
-    for invalid in [book(4, "XX"), book(1, "sh")]:
+    # AM0F1002 repeats the final dictionary run with the same starting key.
+    path.write_bytes(book(2, "sh"))
+    expected = subprocess.check_output(command)
+    path.write_bytes(book(2, "sh", repeat=True))
+    assert subprocess.check_output(command) == expected
+
+    # DWKR0000 has no leading copyright page and two out-of-range offsets.
+    indexed = bytearray(book(4, "sh", numbered=True)[4096:])
+    path.write_bytes(indexed)
+    intact = subprocess.check_output(command)
+    pack_into(">2H", indexed, 108, 8025, 46228)
+    path.write_bytes(indexed)
+    assert subprocess.check_output(command) == intact
+    wrong_number = indexed.replace("ctopicn 3".encode("cp500"), "ctopicn 4".encode("cp500"))
+    pack_into(">H", indexed, 108, 3)  # Valid offset, but disagrees with SH.
+    for bad in (wrong_number, indexed):
+        path.write_bytes(bad)
+        assert subprocess.run(command, capture_output=True).returncode == 1
+
+    for invalid in [book(4, "XX"), book(1, "sh"), book(2, "sh", repeat=True, corrupt=True),
+                    book(2, "sh", repeat=True)[:-4096]]:
         path.write_bytes(invalid)
         assert subprocess.run(command, capture_output=True).returncode == 1
