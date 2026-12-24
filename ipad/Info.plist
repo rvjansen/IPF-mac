@@ -5,6 +5,7 @@
     <key>CFBundleExecutable</key><string>crxview</string>
     <key>CFBundleIdentifier</key><string>org.crexx.crxview.ipadtest</string>
     <key>CFBundleName</key><string>crxview</string>
+    <key>CFBundleDisplayName</key><string>Crxview</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>

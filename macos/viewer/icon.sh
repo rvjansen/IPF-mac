@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerate the app icon from the card portrait using macOS tools.
+# Regenerate the app icon from the desktop PNG using macOS tools.
 set -eu
 cd "$(dirname "$0")"
 work=$(mktemp -d)

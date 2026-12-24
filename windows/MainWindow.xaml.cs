@@ -78,6 +78,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var icon = Path.Combine(AppContext.BaseDirectory, "CrxView.ico");
+        if (File.Exists(icon)) AppWindow.SetIcon(icon);
         SizeWindow();
         // Selectable text can handle pointer events before they reach the viewport.
         SwipeViewport.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(PagePressed), true);
