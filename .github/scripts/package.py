@@ -41,12 +41,12 @@ def windows_files(base, stage, viewer):
         shutil.copy2(package / name, stage / ("WindowsAppSDK-" + name))
 
 
-def macos_files(base, stage):
+def macos_files(base, stage, arch):
     app = stage / "crxview.app"
     subprocess.run(["ditto", base / "crxview.app", app], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
     for binary in [app / "Contents/MacOS/crxview", *(base / "bin" / tool for tool in TOOLS)]:
-        subprocess.run(["lipo", binary, "-verify_arch", "arm64"], check=True)
+        subprocess.run(["lipo", binary, "-verify_arch", arch], check=True)
     shutil.copy2(ROOT / "macos/README.md", stage)
 
 
@@ -65,10 +65,14 @@ def package(target, viewer=None):
         if windows:
             windows_files(base, stage, viewer)
         else:
-            macos_files(base, stage)
+            macos_files(base, stage, arch)
         (stage / "bin").mkdir()
         for tool in TOOLS:
-            shutil.copy2(tools / (tool + suffix), stage / "bin")
+            binary = stage / "bin" / (tool + suffix)
+            shutil.copy2(tools / (tool + suffix), binary)
+            if target == "macos-x86_64":
+                # Intel linkers can leave standalone executables unsigned.
+                subprocess.run(["codesign", "--force", "--sign", "-", binary], check=True)
         for notice in ("AUTHORS", "COPYING"):
             shutil.copy2(ROOT / "macos" / notice, stage)
         shutil.copy2(source / "LICENSE", stage / "cREXX-LICENSE.txt")
@@ -94,7 +98,7 @@ def package(target, viewer=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("macos-arm64", "windows-arm64", "windows-x64"))
+    parser.add_argument("target", choices=("macos-arm64", "macos-x86_64", "windows-arm64", "windows-x64"))
     parser.add_argument("--viewer", type=Path, help="Override the Windows viewer build directory")
     args = parser.parse_args()
     package(args.target, args.viewer)

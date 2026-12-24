@@ -17,6 +17,7 @@ your machine from **Artifacts**. Extract the entire folder before launching.
 | Artifact | Launch |
 | --- | --- |
 | `crxview-macos-arm64.zip` | `crxview.app` on Apple silicon |
+| `crxview-macos-x86_64.zip` | `crxview.app` on Intel Macs |
 | `crxview-windows-arm64.zip` | `CrxView.exe` on Windows ARM64 |
 | `crxview-windows-x64.zip` | `CrxView.exe` on Windows x64 |
 
@@ -24,13 +25,14 @@ The Windows ZIPs include .NET and the Windows App SDK. See the
 [portable installation instructions](windows/README.md#install-the-portable-version)
 for choosing a build and handling Windows download warnings.
 
-The regular macOS ZIP is ad hoc signed.
-When enabled, version tags also produce a Developer ID signed and notarized
-`crxview-macos-arm64-signed.zip`. See [release signing](.github/MACOS-SIGNING.md). Each ZIP includes the guide (`README.inf`) and
+The regular macOS packages use ad hoc signing. When release signing is enabled,
+version tags also build `crxview-macos-arm64-signed.zip` and
+`crxview-macos-x86_64-signed.zip` independently. Prefer the Developer ID signed
+and notarized package for your Mac when available. See [release signing](.github/MACOS-SIGNING.md). Each ZIP includes the guide (`README.inf`) and
 `rxipfc`, `inf2ipf`, `md2ipf` and `book2md` in the `bin` folder.
 
 The [workflow](.github/workflows/build.yml) runs on pull requests, pushes
-to `main`, tags beginning with `v` and manual runs. All three builds use the
+to `main`, tags beginning with `v` and manual runs. All four builds use the
 [same cREXX revision](crexx/revision.txt). Each job tests its build and
 compiles and exports the guide with the packaged tools before uploading.
 Version tags produce workflow artifacts without publishing a GitHub Release.

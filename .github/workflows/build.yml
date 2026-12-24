@@ -54,9 +54,11 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 180
     env:
+      MAC_ARCH: arm64
       CREXX_SRC: ${{ github.workspace }}/build/crexx-source
+      CREXX_HOME: ${{ github.workspace }}/build/crexx-llvm
       CREXX_BIN: ${{ github.workspace }}/build/crexx-llvm/bin
-    steps:
+    steps: &macos-build-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -64,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = "$MAC_ARCH"
           revision=$(tr -d '\r\n' < crexx/revision.txt)
           git init -q "$CREXX_SRC"
           git -C "$CREXX_SRC" fetch --depth 1 https://github.com/rvjansen/CREXX.git "$revision"
@@ -75,7 +77,7 @@ jobs:
             llvm="$(brew --prefix llvm)/lib/cmake/llvm"
           fi
           cmake -S "$CREXX_SRC" -B build/crexx-llvm -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$MAC_ARCH" \
             -DBUILD_TESTING=OFF -DENABLE_LLAMA=OFF -DCREXX_ENABLE_JIT=ON -DLLVM_DIR="$llvm"
           cmake --build build/crexx-llvm --parallel 3 --target \
             rxc rxas rxlink rxvm rxforge rxstdlib_forge rxvml rxpashim cstream_static
@@ -86,27 +88,41 @@ jobs:
           make check
           make boo-check BOO_DIR="$GITHUB_WORKSPACE/boo"
       - name: Package macOS viewer and tools
-        run: python3 .github/scripts/package.py macos-arm64
+        run: python3 .github/scripts/package.py "macos-$MAC_ARCH"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: build/packages/crxview-macos-arm64.zip
+          path: build/packages/crxview-macos-${{ env.MAC_ARCH }}.zip
           archive: false
           if-no-files-found: error
 
+  # Keep the Intel runner independent of Apple silicon release signing.
+  macos-intel:
+    name: macOS x86_64
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    env:
+      MAC_ARCH: x86_64
+      CREXX_SRC: ${{ github.workspace }}/build/crexx-source
+      CREXX_HOME: ${{ github.workspace }}/build/crexx-llvm
+      CREXX_BIN: ${{ github.workspace }}/build/crexx-llvm/bin
+    steps: *macos-build-steps
+
   macos-sign:
-    name: Sign and notarize macOS release
+    name: Sign and notarize macOS arm64 release
     needs: macos
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.MACOS_SIGN_RELEASES == 'true'
     environment: macos-signing
     runs-on: macos-15
     timeout-minutes: 60
-    steps:
+    env:
+      MAC_ARCH: arm64
+    steps: &macos-sign-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: crxview-macos-arm64.zip
+          name: crxview-macos-${{ env.MAC_ARCH }}.zip
           path: build/packages
           skip-decompress: true
       - name: Sign the app and tools, notarize and staple the app
@@ -119,6 +135,17 @@ jobs:
         run: bash .github/scripts/sign-macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: build/packages/crxview-macos-arm64-signed.zip
+          path: build/packages/crxview-macos-${{ env.MAC_ARCH }}-signed.zip
           archive: false
           if-no-files-found: error
+
+  macos-intel-sign:
+    name: Sign and notarize macOS x86_64 release
+    needs: macos-intel
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.MACOS_SIGN_RELEASES == 'true'
+    environment: macos-signing
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MAC_ARCH: x86_64
+    steps: *macos-sign-steps

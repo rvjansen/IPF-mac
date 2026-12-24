@@ -10,7 +10,10 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
-name=crxview-macos-arm64
+case "${MAC_ARCH:-arm64}" in
+    arm64|x86_64) name="crxview-macos-${MAC_ARCH:-arm64}" ;;
+    *) echo "Unexpected macOS architecture" >&2; exit 1 ;;
+esac
 ditto -x -k "build/packages/$name.zip" "$work/stage"
 stage="$work/stage/$name"
 app="$stage/crxview.app"
