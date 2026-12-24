@@ -2,6 +2,7 @@
 :title.crxview
 :h1 res=1.Welcome to crxview
 :p.Press Command&plus.O or click the folder to open an OS/2 INF or HLP file, an IBM BookManager book, a Markdown document, a PDF or a DjVu scan.
+:p.On Mac, use the Window menu to switch between publications. Choose Detach Tab to compare two books side by side, or Open Copy in Separate Instance to open the current book again. Closing the last window quits the app.
 :p.Use the sidebar to select a topic. Click the plus beside a chapter to reveal its contents. Press Command&plus.F to search the whole book, including folded chapters. Press Return to open the first match.
 :p.Use the right or down arrow to advance and the left or up arrow to go back one page. Page Down and Page Up work too. Click the curved arrow to return after following a link.
 :p.:link reftype=hd res=12.See the macOS viewer:elink. Click the screenshot to see it at full size.

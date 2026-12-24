@@ -14,14 +14,85 @@ private extension View {
     }
 }
 
+private final class ReaderDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+// Each SwiftUI scene owns a Session. Group its window once, leaving subsequent
+// tab moves, merging, and selection to AppKit's standard Window menu.
+private struct PublicationWindow: NSViewRepresentable {
+    final class Anchor: NSView {
+        private weak var attached: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            guard let window, attached !== window else { return }
+            attached = window
+            window.tabbingIdentifier = "crxview.publication"
+            window.tabbingMode = .preferred
+            let previous = NSApp.orderedWindows.first {
+                $0 !== window && $0.tabbingIdentifier == window.tabbingIdentifier && $0.isVisible
+            }
+            DispatchQueue.main.async { [weak window, weak previous] in
+                guard let window else { return }
+                if let previous, previous.isVisible, (window.tabbedWindows?.count ?? 1) == 1 {
+                    previous.addTabbedWindow(window, ordered: .above)
+                }
+                window.tabGroup?.selectedWindow = window
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+
+    func updateNSView(_ view: Anchor, context: Context) {}
+}
+
+private struct PublicationActions: FocusedValueKey {
+    let open: () -> Void
+    let openCopy: (() -> Void)?
+    typealias Value = PublicationActions
+}
+
+private extension FocusedValues {
+    var publicationActions: PublicationActions? {
+        get { self[PublicationActions.self] }
+        set { self[PublicationActions.self] = newValue }
+    }
+}
+
+private struct PublicationCommands: Commands {
+    @FocusedValue(\.publicationActions) private var actions
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Open…") { actions?.open() }
+                .keyboardShortcut("o")
+                .disabled(actions == nil)
+        }
+        CommandGroup(after: .windowArrangement) {
+            Button("Detach Tab") {
+                NSApp.keyWindow?.moveTabToNewWindow(nil)
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled((NSApp.keyWindow?.tabbedWindows?.count ?? 1) < 2)
+            Button("Open Copy in Separate Instance") { actions?.openCopy?() }
+                .disabled(actions?.openCopy == nil)
+        }
+    }
+}
+
 @main
 struct Reader: App {
+    @NSApplicationDelegateAdaptor(ReaderDelegate.self) private var delegate
+
     var body: some Scene {
-        WindowGroup {
-            Library()
+        WindowGroup(for: URL.self) { $url in
+            Library(publication: $url)
                 .frame(minWidth: 700, minHeight: 450)
         }
         .defaultSize(width: 990, height: 680)
+        .commands { PublicationCommands() }
     }
 }
 
@@ -271,6 +342,8 @@ private struct PageEdgeButton: View {
 }
 
 struct Library: View {
+    @Binding var publication: URL?
+    @Environment(\.openWindow) private var openWindow
     @StateObject private var session = Session()
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -459,6 +532,7 @@ struct Library: View {
         session.collapsed = markdown == nil ? session.chapters.branches : []
         session.history = []
         session.hits = []
+        if publication != url && url != guide { publication = url }
         session.projectName = url.deletingPathExtension().lastPathComponent
         session.documentID = UUID()
         session.book = newBook
@@ -540,13 +614,41 @@ struct Library: View {
         }
     }
 
+    private var guide: URL? {
+        Bundle.main.url(forResource: "README", withExtension: "inf")
+    }
+
+    private func openCopy() {
+        guard let url = publication ?? guide else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.open([url], withApplicationAt: Bundle.main.bundleURL,
+                                configuration: configuration) { _, error in
+            if let error {
+                DispatchQueue.main.async { session.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func openPublication(_ url: URL) {
+        if publication == nil && session.opening == nil {
+            publication = url
+            load(url)
+        } else {
+            openWindow(value: url)
+        }
+    }
+
     private func open() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "inf") ?? .data]
         for ext in ["boo", "djvu", "djv", "md", "markdown"] {
             panel.allowedContentTypes.append(UTType(filenameExtension: ext) ?? .data)
         }
-        if panel.runModal() == .OK, let url = panel.url { load(url) }
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK {
+            for url in panel.urls { openPublication(url) }
+        }
     }
 
     var body: some View {
@@ -719,7 +821,6 @@ struct Library: View {
             .help("Export Markdown or an editable IPF project")
             .disabled(session.book == nil || session.exporting)
             Button(action: open) { Label("Open Book", systemImage: "folder") }
-                .keyboardShortcut("o")
             Button { turn(-1) } label: {
                 Label("Previous Topic", systemImage: "chevron.left")
             }.disabled(destination(-1) == nil).keyboardShortcut("[")
@@ -762,13 +863,16 @@ struct Library: View {
             Button { session.size += 1 } label: { Label("Larger", systemImage: "textformat.size.larger") }
                 .disabled(session.size >= 32).keyboardShortcut("=")
         }
+        .background(PublicationWindow())
+        .focusedSceneValue(\.publicationActions, PublicationActions(
+            open: open, openCopy: session.book == nil ? nil : openCopy))
         .onAppear {
-            if session.book == nil, session.opening == nil,
-               let guide = Bundle.main.url(forResource: "README", withExtension: "inf") {
-                load(guide)
+            if session.book == nil, session.opening == nil, let url = publication ?? guide {
+                load(url)
             }
         }
-        .onOpenURL { load($0) }
+        .onOpenURL { openPublication($0) }
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .alert("crxview", isPresented: Binding(get: { session.error != nil },
             set: { if !$0 { session.error = nil } })) {
             Button("OK") { session.error = nil }

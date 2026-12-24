@@ -7,6 +7,19 @@ or `make check` for the regression suite.
 `make install` installs the command-line tools under PREFIX (default /usr/local).
 `make package` produces a tar archive of the tools.
 
+## Publications and windows
+
+Open one or more files with Command-O, the folder button, or Finder.
+The first publication replaces the welcome guide. Further publications
+open as tabs in the same running app. Use the **Window** menu to select
+a publication by title. Each tab keeps its own reading position and search.
+
+Choose **Window → Detach Tab** (Shift-Command-D) or drag a tab out of the
+tab bar to compare publications side by side. **Window → Open Copy in
+Separate Instance** reopens the current file in a second crxview process
+with an independent reading position. Command-W closes the current tab.
+Closing the last window quits that instance of crxview.
+
 ## Sidebar
 
 Choose **Contents** to browse the chapter tree or **Thumbnails** to jump
