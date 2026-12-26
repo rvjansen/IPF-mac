@@ -5,8 +5,18 @@ set -euo pipefail
 umask 077
 work=$(mktemp -d "$RUNNER_TEMP/crxview.XXXXXXXX")
 keychain="$work/signing.keychain-db"
+# An identity can be visible to find-identity with an explicit path
+# while codesign still cannot resolve its private key.
+security list-keychains -d user > "$work/search-list"
+original=()
+while IFS= read -r path; do
+    original+=("$path")
+done < <(sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*$//' "$work/search-list")
 cleanup() {
     security delete-keychain "$keychain" >/dev/null 2>&1 || true
+    if (( ${#original[@]} )); then
+        security list-keychains -d user -s "${original[@]}" || echo "Could not restore search list" >&2
+    fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -28,15 +38,21 @@ printf '%s' "$ASC_KEY_P8" | base64 -D > "$work/AuthKey.p8"
 unset DEVELOPER_ID_P12 ASC_KEY_P8
 password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$keychain"
+security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
+security list-keychains -d user -s "$keychain" ${original[@]+"${original[@]}"}
+echo "Importing signing identity"
 security import "$work/identity.p12" -k "$keychain" -P "$DEVELOPER_ID_PASSWORD" -T /usr/bin/codesign
 unset DEVELOPER_ID_PASSWORD
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+echo "Configuring private key access"
+security set-key-partition-list -S apple-tool:,apple:,codesign: -t private -k "$password" "$keychain" >/dev/null
+echo "Finding Developer ID Application identity"
 identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/{print $2}')
 [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]] || { echo "Expected one Developer ID Application identity" >&2; exit 1; }
 
 for binary in "$stage/bin/"{rxipfc,inf2ipf,md2ipf,book2md} "$app"; do
-    codesign --force --keychain "$keychain" --sign "$identity" --timestamp --options runtime "$binary"
+    echo "Signing ${binary##*/}"
+    codesign --force --sign "$identity" --timestamp --options runtime "$binary"
     codesign --verify --strict --verbose=2 "$binary"
 done
 ditto -c -k --keepParent "$stage" "$work/submission.zip"
